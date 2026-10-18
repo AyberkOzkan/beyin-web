@@ -451,6 +451,35 @@ class LaunchTests(unittest.TestCase):
                 runner.join(timeout=5)
             server.server_close()
 
+    def test_background_requests_do_not_postpone_idle_shutdown(self) -> None:
+        server = cast(BeyinHTTPServer, create_server(
+            Settings(self.vault, port=0, token_enabled=False, config_dir=self.root / "config"),
+            MarkdownSource(self.vault), BeyinRuntime(self.vault),
+        ))
+        runner = threading.Thread(target=serve, args=(server, 0.01))
+        started = time.monotonic()
+        runner.start()
+        try:
+            # An open tab nobody touches keeps polling; the server still closes after its 0.6 s.
+            while runner.is_alive() and time.monotonic() - started < 3:
+                connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+                try:
+                    connection.request("GET", "/api/v1/pulse", headers={"X-Beyin-Web-Background": "1"})
+                    self.assertEqual(connection.getresponse().status, 200)
+                except OSError:
+                    break
+                finally:
+                    connection.close()
+                time.sleep(0.1)
+            runner.join(timeout=5)
+            self.assertFalse(runner.is_alive())
+            self.assertLess(time.monotonic() - started, 2)
+        finally:
+            if runner.is_alive():
+                server.shutdown()
+                runner.join(timeout=5)
+            server.server_close()
+
     def test_invalid_port_and_idle_values(self) -> None:
         for arguments in (["--port", "-1"], ["--port", "65536"], ["--idle-exit", "0"], ["--idle-exit", "-1"]):
             with self.subTest(arguments=arguments), contextlib.redirect_stderr(io.StringIO()):

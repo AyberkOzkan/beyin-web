@@ -1,5 +1,18 @@
 const cache = new Map();
 
+// A request sent this long after the last mouse, touch or key event is the page refreshing itself (the
+// pulse, a reload after a vault change); the header tells the server not to count it as use, so an
+// unattended tab does not keep --idle-exit from closing the server.
+const INPUT_WINDOW = 10000;
+let lastInput = Date.now();
+for (const type of ["pointerdown", "pointermove", "keydown", "wheel", "touchstart", "scroll"]) {
+  globalThis.document?.addEventListener(type, () => { lastInput = Date.now(); }, { capture: true, passive: true });
+}
+
+function requestHeaders(headers) {
+  return Date.now() - lastInput > INPUT_WINDOW ? { ...headers, "X-Beyin-Web-Background": "1" } : headers;
+}
+
 export class ApiError extends Error {
   constructor(code, message) {
     super(message);
@@ -22,7 +35,7 @@ export async function get(path, params = {}) {
   try {
     response = await fetch(url, {
       credentials: "same-origin", cache: "no-store",
-      headers: previous?.etag ? { "If-None-Match": previous.etag } : {},
+      headers: requestHeaders(previous?.etag ? { "If-None-Match": previous.etag } : {}),
     });
   } catch {
     throw new ApiError("network_error", "network_error");
@@ -55,7 +68,7 @@ export async function post(path, body = {}) {
   try {
     response = await fetch(path, {
       method: "POST", credentials: "same-origin", cache: "no-store",
-      headers: { "Content-Type": "application/json", "X-Beyin-Web": "1" }, body: JSON.stringify(body),
+      headers: requestHeaders({ "Content-Type": "application/json", "X-Beyin-Web": "1" }), body: JSON.stringify(body),
     });
   } catch {
     throw new ApiError("network_error", "network_error");

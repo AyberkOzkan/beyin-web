@@ -82,13 +82,13 @@ Bu, kendi bilgisayarınızdaki uygulamanın adresidir. `…` burada örnektir; t
 
 Sunucunun çalıştığı terminale dönüp **Ctrl+C** basın. Yalnız tarayıcı sekmesini kapatmak sunucuyu kapatmaz.
 
-İstek gelmeyince 15 dakika sonra kapanması için (Windows'ta başlatıcı adını `scripts\beyin-web.cmd` ile değiştirin):
+15 dakika kullanılmayınca kapanması için (Windows'ta başlatıcı adını `scripts\beyin-web.cmd` ile değiştirin):
 
 ```sh
 scripts/beyin-web --vault "$HOME/Documents/Beyin" --open --idle-exit 15
 ```
 
-`--idle-exit` pozitif tam sayı olarak dakika alır; varsayılan olarak kapalıdır. Tarayıcı açıkken güncelleme istekleri gelebilir; boşta kapanmak için sekmeyi kapatın.
+`--idle-exit` pozitif tam sayı olarak dakika alır; varsayılan olarak kapalıdır. Süre, fare, dokunma ya da klavye kullanılmadığı andan sayılır; açık bir sekmenin arka planda yaptığı güncellemeler süreyi uzatmaz. Sunucu kapandıktan sonra açık sekme bağlantı hatası gösterir; arayüzü yeniden başlatın.
 
 ## 5. İsteğe bağlı kolaylıklar
 

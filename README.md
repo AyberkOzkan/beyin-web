@@ -123,7 +123,7 @@ Bir güvenlik açığı bulursan herkese açık issue yerine deponun **Security*
 | `--vault YOL` | Okunacak vault klasörü; boşluk içeren yolları tırnakla. |
 | `--port SAYI` | Başlangıç portu; varsayılan 7373. Doluysa sonraki 20 porta kadar boş port aranır. `0` boş port seçtirir. |
 | `--open` | Tarayıcıyı giriş adresiyle açar. |
-| `--idle-exit DAKİKA` | Bu süre boyunca istek gelmezse kapanır (pozitif tam sayı). Varsayılan kapalı; açık bir sekme istek gönderebilir. |
+| `--idle-exit DAKİKA` | Bu süre boyunca arayüz kullanılmazsa kapanır (pozitif tam sayı). Varsayılan kapalı. Açık bir sekmenin kendi güncellemeleri süreyi uzatmaz; fareyle, dokunarak ya da klavyeyle kullanılan sekme uzatır. |
 | `--no-token` | Belirteç ve çerez denetimini kapatır; yalnızca tek kullanıcılı makine için. |
 | `--no-beyin` | Yalın kipi zorlar; Beyin CLI'ı çağrılmaz. |
 | `--read-only` | Vault'a hiçbir şey yazılmaz; Hedefler sayfası yalnızca gösterir. |

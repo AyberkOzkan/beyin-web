@@ -1,5 +1,9 @@
 # Değişiklikler
 
+## Yayımlanmamış
+
+- Boşta kapanma (`--idle-exit`, kısayolda 30 dakika) artık arayüzün kullanılmadığı süreyi sayar: açık bir sekmenin 5 saniyede bir yaptığı yoklama ve vault değişince kendini yenilemesi süreyi uzatmaz; fare, dokunma, tekerlek, kaydırma ya da klavye uzatır. 0.2.1'de görünür bir sekme sunucuyu sürekli açık tutuyordu.
+
 ## 0.2.1 (2026-10-17)
 
 - Giriş çerezi artık geçici bir oturum değeri taşır; yeniden açma çalışan arayüzü kilit dosyasından bulur ve kalıcı belirteci başka portlara göndermez.

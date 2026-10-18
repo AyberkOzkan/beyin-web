@@ -175,7 +175,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         self._handle()
 
     def _handle(self) -> None:
-        self.application.note_request()
+        # The page marks what it sends on its own while nobody touches it; that must not postpone --idle-exit.
+        if self.headers.get("X-Beyin-Web-Background") != "1":
+            self.application.note_request()
         try:
             self._dispatch()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):

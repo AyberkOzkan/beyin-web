@@ -147,8 +147,8 @@ Kullanıcıya şunları kısaca söyle ve kısayola tıklamasını iste:
 - **Açmak:** uygulama menüsünde (Windows'ta Başlat menüsünde ve masaüstünde) **Beyin Web**.
   Tarayıcı açılır, Ana Sayfa görünür. İkinci tıklama yeni bir sunucu başlatmaz, açık olanı
   gösterir.
-- **Kapatmak:** sağ üstteki dişli → **Arayüzü kapat**. Sekmeler kapatıldıktan (ya da tarayıcı
-  arka plana alındıktan) 30 dakika sonra kendiliğinden kapanır; açık ve görünür bir sekme onu açık tutar.
+- **Kapatmak:** sağ üstteki dişli → **Arayüzü kapat**. 30 dakika kullanılmayınca kendiliğinden
+  kapanır; açık kalan bir sekme tek başına onu açık tutmaz. Yeniden açmak için kısayola tıklanır.
 - **Vault'a yazan tek yer Hedefler sayfasıdır** (`goals/` klasörü). Gerisi yalnızca okur.
 
 Kullanıcı Ana Sayfa'yı görmeden "kurulum doğrulandı" deme.

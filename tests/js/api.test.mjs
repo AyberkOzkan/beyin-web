@@ -29,6 +29,41 @@ test("API converts server and connection errors and rejects external requests", 
   } finally { globalThis.fetch = original; }
 });
 
+test("requests long after the last input are marked as background, so they do not keep the server up", async () => {
+  const originals = { fetch: globalThis.fetch, document: globalThis.document, now: Date.now };
+  let now = 1000;
+  Date.now = () => now;
+  const document = new EventTarget();
+  globalThis.document = document;
+  const headers = [];
+  globalThis.fetch = async (url, options) => { headers.push(options.headers); return new Response("{}"); };
+  try {
+    // A fresh copy of the module, so its input listeners land on this document.
+    const api = await import("../../beyin_web/static/js/api.js?input");
+    const background = () => headers.at(-1)["X-Beyin-Web-Background"];
+    await api.get("/api/v1/opened");
+    assert.equal(background(), undefined);
+    now += 10001;
+    await api.get("/api/v1/pulse");
+    assert.equal(background(), "1");
+    await api.post("/api/v1/goals", {});
+    assert.equal(background(), "1");
+    assert.equal(headers.at(-1)["X-Beyin-Web"], "1");
+    for (const type of ["pointerdown", "pointermove", "keydown", "wheel", "touchstart", "scroll"]) {
+      now += 20000;
+      document.dispatchEvent(new Event(type));
+      now += 10000;
+      await api.get("/api/v1/pulse", { t: type });
+      assert.equal(background(), undefined, type);
+    }
+  } finally {
+    Date.now = originals.now;
+    globalThis.fetch = originals.fetch;
+    if (originals.document === undefined) delete globalThis.document;
+    else globalThis.document = originals.document;
+  }
+});
+
 test("pulse suspends when hidden, resumes, emits changes and stops after unauthorized", async () => {
   const originals = { fetch: globalThis.fetch, document: globalThis.document, setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
   const document = new EventTarget();
