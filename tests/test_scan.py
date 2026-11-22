@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import unicodedata
 import unittest
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -166,6 +167,121 @@ class ScanTests(unittest.TestCase):
         self.assertIn("notes/AGENTS.md", paths)
         self.assertNotIn("EXCLUDED-MARKER", repr(snapshot))
         self.assertFalse(any(path.startswith("node_modules/") or "/node_modules/" in path for path in paths))
+
+    def test_sensitive_files_are_never_opened_or_diagnosed_and_count_even_when_empty(self) -> None:
+        before = self.source.snapshot()
+        hidden = (
+            "Müşteriler/acme.md", "notes/Finans/2026/plan.md", "Şifre/empty.MD",
+            "Kasa/private.md", "MÜŞTERİLER/broken.md",
+        )
+        for relative in hidden:
+            self.write(relative, "")
+        (self.vault / hidden[0]).write_bytes(b"\xff\xfe")
+        self.write(hidden[1], "---\nunsupported: [\nvisibility: unknown\n---\nHIDDEN-PLAN\n")
+        self.write(hidden[3], "---\nvisibility: private\n---\nHIDDEN-PRIVATE\n")
+        self.write(hidden[4], "---\nvisibility: private\n")
+        visible = self.write("notes/maas-zammi.md", "# Visible salary filename\n")
+        original = self.source._read_file
+
+        def read(path: Path) -> str:
+            self.assertNotIn(path.relative_to(self.vault).as_posix(), hidden)
+            return original(path)
+
+        with patch.object(self.source, "_read_file", side_effect=read) as reads:
+            snapshot = self.source.snapshot()
+        reads.assert_called_once_with(visible)
+        self.assertEqual(snapshot.hidden_private, before.hidden_private + len(hidden))
+        self.assertEqual(snapshot.warnings, before.warnings)
+        self.assertEqual(set(snapshot.records), set(before.records) | {make_rid("notes/maas-zammi.md")})
+        for relative in hidden:
+            self.assertNotIn(relative, repr(snapshot))
+        with patch.object(self.source, "_read_file", side_effect=AssertionError("Unexpected read")):
+            self.assertIs(self.source.snapshot(), snapshot)
+
+    def test_sensitive_companion_directory_is_never_exposed(self) -> None:
+        self.write("Finans/Core.md", "# Hidden core\n")
+        self.write("Finans/Last-Session.md", "# Hidden session\n")
+        snapshot = self.source.snapshot()
+        self.assertEqual(snapshot.companion_dir, "🔮 850-Companion")
+        self.assertNotIn("Finans", repr(snapshot))
+        explicit = MarkdownSource(self.vault, companion_dir="Finans").snapshot()
+        self.assertIsNone(explicit.companion_dir)
+
+    def test_receipts_of_hidden_sources_are_filtered_before_warnings_and_counted_once(self) -> None:
+        before = self.source.snapshot()
+        self.write("Müşteriler/acme.md", "# HIDDEN-CLIENT\n")
+        self.write("notes/Finans/2026/plan.md", "# HIDDEN-PLAN\n")
+        self.write("notes/private-bozuk.md", "---\nvisibility: private\nHIDDEN-MALFORMED\n")
+        refs = (
+            "Müşteriler/acme.md", "Müşteriler/acme", "acme.md", "acme",
+            "notes/Finans/2026/plan.md", "notes/Finans/2026/plan", "plan.md", "plan",
+            "notes/gizli.md", "notes/gizli", "gizli.md", "gizli",
+            "Müşteriler\\acme.md", unicodedata.normalize("NFD", "Müşteriler/acme.md"),
+            "notes/private-bozuk.md", "notes/private-bozuk",
+        )
+        for index, ref in enumerate(refs):
+            self.write(f"receipts/hidden-source-{index}.md",
+                       "---\nkind: receipt\ncreated_at: invalid\nunsupported: |\n  partial\n"
+                       f"refs: ['notes/missing.md', 42, 'notes/atlas.md', '{ref}', '{ref}']\n"
+                       "---\nHIDDEN-RECEIPT\n")
+        self.write("receipts/private-source.md",
+                   '---\nkind: receipt\nvisibility: private\nrefs: ["gizli"]\n---\nHIDDEN-PRIVATE\n')
+        snapshot = self.source.snapshot()
+        self.assertEqual(snapshot.hidden_private, before.hidden_private + 4 + len(refs))
+        self.assertEqual(snapshot.warnings, before.warnings)
+        self.assertEqual(snapshot.records, before.records)
+        self.assertNotIn("HIDDEN-", repr(snapshot))
+        self.assertNotIn("hidden-source-", repr(snapshot))
+        self.assertIs(self.source.snapshot(), snapshot)
+
+    def test_receipt_visibility_follows_source_without_rereading_receipt(self) -> None:
+        source = self.write("notes/source.md", "# Visible source\n")
+        receipt = self.write("receipts/source-receipt.md",
+                             '---\nkind: receipt\nrefs: ["source"]\nunsupported: |\n  partial\n---\nReceipt\n')
+        rid = make_rid("receipts/source-receipt.md")
+        before = self.source.snapshot()
+        self.assertIn(rid, before.records)
+        self.write("notes/source.md", "---\nvisibility: private\n---\n# Source\n")
+        with patch.object(self.source, "_read_file", wraps=self.source._read_file) as read:
+            hidden = self.source.snapshot()
+        read.assert_called_once_with(source)
+        self.assertNotIn(rid, hidden.records)
+        self.assertEqual(hidden.hidden_private, before.hidden_private + 2)
+        self.assertNotIn("source-receipt.md", repr(hidden.warnings))
+        self.assertIs(self.source.snapshot(), hidden)
+        self.write("notes/source.md", "# Visible again\n")
+        with patch.object(self.source, "_read_file", wraps=self.source._read_file) as read:
+            visible = self.source.snapshot()
+        read.assert_called_once_with(source)
+        self.assertIn(rid, visible.records)
+        self.assertIn("frontmatter_partial: receipts/source-receipt.md", visible.warnings)
+        self.assertEqual(visible.hidden_private, before.hidden_private)
+        self.write("notes/source.md", "---\nvisibility: private\n---\n# Source\n")
+        self.assertNotIn(rid, self.source.snapshot().records)
+        source.unlink()
+        with patch.object(self.source, "_read_file", side_effect=AssertionError("Unexpected read")):
+            missing = self.source.snapshot()
+        self.assertIn(rid, missing.records)
+        self.assertEqual(missing.hidden_private, before.hidden_private)
+        self.assertTrue(receipt.exists())
+
+    def test_receipts_with_missing_or_nonpath_refs_stay_visible(self) -> None:
+        before = self.source.snapshot()
+        for index, refs in enumerate(('[]', '["notes/missing.md", "Finans/missing.md", "maas-zammi.md", 42]',
+                                      'false', '"notes/gizli.md"')):
+            self.write(f"receipts/missing-{index}.md", f"---\nkind: receipt\nrefs: {refs}\n---\nVisible\n")
+        snapshot = self.source.snapshot()
+        self.assertEqual(snapshot.hidden_private, before.hidden_private)
+        for index in range(4):
+            self.assertIn(make_rid(f"receipts/missing-{index}.md"), snapshot.records)
+
+    def test_receipt_chains_hide_independently_of_scan_order(self) -> None:
+        before = self.source.snapshot()
+        self.write("receipts/z-source.md", '---\nkind: receipt\nrefs: ["gizli"]\n---\nHidden summary\n')
+        self.write("receipts/a-dependent.md", '---\nkind: receipt\nrefs: ["z-source"]\n---\nHidden copy\n')
+        snapshot = self.source.snapshot()
+        self.assertEqual(snapshot.hidden_private, before.hidden_private + 2)
+        self.assertEqual(snapshot.records, before.records)
 
     def test_outside_symbolic_link(self) -> None:
         if not has_outside_link(self.vault):

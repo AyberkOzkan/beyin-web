@@ -9,6 +9,8 @@ from datetime import datetime
 from pathlib import PurePosixPath
 from types import MappingProxyType
 
+from beyin_web.vault.sensitive import sensitive_path
+
 
 MEMORY_ROLES: Mapping[str, str] = MappingProxyType({
     "Core.md": "core",
@@ -22,6 +24,23 @@ MEMORY_ROLES: Mapping[str, str] = MappingProxyType({
 
 def _normalize_path(value: str) -> str:
     return unicodedata.normalize("NFC", value.replace("\\", "/"))
+
+
+def receipt_ref_index(paths: Iterable[str]) -> dict[str, str]:
+    ordered = sorted(paths, key=lambda path: (len(path), path))
+    result: dict[str, str] = {}
+    # Full paths take precedence over basename aliases, including root-level notes.
+    for path in ordered:
+        key = _normalize_path(path)
+        result.setdefault(key, path)
+        if key.lower().endswith(".md"):
+            result.setdefault(key[:-3], path)
+    for path in ordered:
+        name = PurePosixPath(_normalize_path(path)).name
+        result.setdefault(name, path)
+        if name.lower().endswith(".md"):
+            result.setdefault(name[:-3], path)
+    return result
 
 
 def _freeze(value: object) -> object:
@@ -201,6 +220,8 @@ def build_record(
     mtime: datetime,
     companion_dir: str | None = None,
 ) -> tuple[Record | None, str | None]:
+    if sensitive_path(rel_path):
+        return None, None
     visibility = meta.get("visibility", "internal")
     if visibility == "private":
         return None, None

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import tempfile
+import unicodedata
 import unittest
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -70,6 +71,19 @@ class ReceiptTests(unittest.TestCase):
         fourth = next(receipt for receipt in without_known_projects if receipt.rid == self.rids[4])
         self.assertEqual(fourth.projects, ())
         self.assertFalse(fourth.project_inferred)
+
+    def test_refs_resolve_full_extensionless_and_basename_paths(self) -> None:
+        base = self.snapshot.records[self.rids[1]]
+        for ref in ("notes/Çınar Projesi.md", "notes/Çınar Projesi", "Çınar Projesi.md", "Çınar Projesi",
+                    "notes\\Çınar Projesi.md", unicodedata.normalize("NFD", "notes/Çınar Projesi.md")):
+            with self.subTest(ref=ref):
+                record = replace(base, meta={**base.meta, "refs": [ref]}, body="Summary")
+                receipts, _ = build_receipts(replace(self.snapshot, records={**self.snapshot.records, base.rid: record}), ())
+                receipt = next(receipt for receipt in receipts if receipt.rid == base.rid)
+                self.assertEqual(receipt.refs, (ref,))
+                self.assertEqual(receipt.ref_rids, (make_rid("notes/Çınar Projesi.md"),))
+                self.assertEqual(receipt.projects, ("cinar",))
+                self.assertFalse(receipt.project_inferred)
 
     def test_refs_win_over_prefix_and_deduplicate_projects(self) -> None:
         base = self.snapshot.records[self.rids[1]]

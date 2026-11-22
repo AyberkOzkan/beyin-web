@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from beyin_web.domain.tasks import _text
-from beyin_web.vault.records import classify, receipt_project, receipt_summary
+from beyin_web.vault.records import classify, receipt_project, receipt_ref_index, receipt_summary
 from beyin_web.vault.scan import VaultSnapshot
 
 
@@ -33,10 +33,11 @@ def build_receipts(
     snapshot: VaultSnapshot, known_projects: Iterable[str],
 ) -> tuple[tuple[Receipt, ...], tuple[str, ...]]:
     records = sorted(snapshot.records.values(), key=lambda record: record.path)
-    paths = {
-        _path_key(record.path): record for record in records
+    by_path = {
+        record.path: record for record in records
         if classify(record) not in {"index", "rejected"}
     }
+    paths = receipt_ref_index(by_path)
     names = tuple(known_projects)
     receipts: list[Receipt] = []
     warnings: list[str] = []
@@ -58,9 +59,10 @@ def build_receipts(
         ref_rids: list[str] = []
         projects: set[str] = set()
         for ref in refs:
-            resolved = paths.get(_path_key(ref))
-            if resolved is None:
+            path = paths.get(_path_key(ref))
+            if path is None:
                 continue
+            resolved = by_path[path]
             if resolved.rid not in ref_rids:
                 ref_rids.append(resolved.rid)
             if classify(resolved) != "memory" and resolved.project:

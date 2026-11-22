@@ -14,6 +14,17 @@ from tests.support import make_vault
 
 
 class RecordTests(unittest.TestCase):
+    def test_sensitive_path_is_hidden_before_visibility_validation(self) -> None:
+        for visibility in ("public", "internal", "private", "unknown"):
+            with self.subTest(visibility=visibility):
+                record, warning = build_record("notes/Finans/plan.md", {"visibility": visibility},
+                                               "# Hidden", datetime.now(timezone.utc))
+                self.assertIsNone(record)
+                self.assertIsNone(warning)
+        record, warning = build_record("notes/maas-zammi.md", {}, "# Visible", datetime.now(timezone.utc))
+        self.assertIsNotNone(record)
+        self.assertIsNone(warning)
+
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

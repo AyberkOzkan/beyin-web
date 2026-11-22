@@ -101,7 +101,7 @@ Kısa cevap: neredeyse hiçbir şey.
 - **Okur.** Her şeyi vault'taki Markdown dosyalarından okur. Beyin'in durum klasörüne (indeks, yedekler) hiç girmez.
 - **Beyin'e yalnızca iki şey sorar:** `doctor` (sürüm ve sağlık) ve `context --no-sync` (bağlam araması). İkisi de bir şey yazmaz; `sync`, `receipt`, `task-update` gibi yazan komutlara hiç dokunmaz.
 - **Tek istisna Hedefler.** Yazma varsayılan olarak açıktır. Yeni hedef ve alışkanlıklar `goals/` klasörüne sıradan Markdown olarak yazılır; yalnızca bu klasördeki hedef ve alışkanlıklar değiştirilir ya da `.trash`'e taşınır. Beyin bir sonraki senkronda onları da görür. Çöp Kutusu yalnızca `.trash` içindeki hedef ve alışkanlık notlarını geri alır ya da, onay istedikten sonra, kalıcı olarak siler; bu silme geri alınamaz. Yazmayı tümüyle kapatmak için `--read-only` ya da `config.json` içinde `"read_only": true` kullan.
-- **Gizli olan gizli kalır.** `visibility: private` bir not hiçbir sayfada, aramada ya da grafikte görünmez.
+- **Gizli olan gizli kalır.** `visibility: private` notlar ve kasa, şifre, finans, müşteri, gizli gibi adlar taşıyan klasörlerdeki notlar hiçbir sayfada, aramada ya da grafikte görünmez. Gizli bir kaynağa bağlı işlem kaydı (receipt) da gizlenir. Beyin de aynı gizlilik kuralını kullanır.
 - **Not düzenleyici değildir.** Notları yazmak ve değiştirmek Obsidian'ın ve ajanının işi. Raporlar da yalnızca eldeki kayıtları sayar; model çağrılmaz.
 - **Ayrı bir proje.** avenoxbeyin'in parçası değil ve onun güncellemesiyle gelmez; aynı lisansla (MIT) bu depoda geliştiriliyor.
 
@@ -246,5 +246,7 @@ beyin-web is a local web interface for [avenoxbeyin](https://github.com/avenoxai
 Search tips: local search matches word beginnings; quotes search for an exact phrase (`"last session"`), and exact Turkish letter matches rank first. `cinar` still finds `Çınar`, and `api` still finds `API`.
 
 Security: the server listens only on `127.0.0.1`, with no external requests, telemetry or CDN. The `HttpOnly; SameSite=Strict` cookie carries a session value that becomes invalid when the server stops; the persistent token (`login-token` in the configuration folder) is used only in the login URL. Do not share that URL. The `token` file and the 30-day cookie left by 0.2.0 are removed on first start, so the old token no longer works. `--reuse` finds the running interface through a `running/<port>.json` lock file in the configuration folder.
+
+**Private stays private.** Notes with `visibility: private` and notes in sensitive folders with names such as kasa, şifre, finans, müşteri or gizli never appear on pages, in searches or in the graph. A receipt referring to a hidden source is hidden too. Beyin uses the same privacy rule.
 
 Writing is enabled by default. The interface changes or moves to `.trash` only goal and habit notes under `goals/`. Permanent deletion from the Bin is available only for goal and habit notes inside `.trash` and cannot be undone. `--read-only` or `"read_only": true` in `config.json` disables all vault writes. Write requests require the page's own origin, JSON and a custom header; a strict CSP blocks remote resources and inline scripts, and private notes are filtered before reaching the interface.

@@ -13,7 +13,10 @@ from types import MappingProxyType
 from typing import Protocol, TypeVar
 
 from beyin_web.vault.frontmatter import declares_private, parse_frontmatter
-from beyin_web.vault.records import Record, _memory_role, build_record, with_receipt_titles
+from beyin_web.vault.records import (
+    Record, _memory_role, _normalize_path, build_record, receipt_ref_index, with_receipt_titles,
+)
+from beyin_web.vault.sensitive import sensitive_path
 
 
 _MAX_WORKERS = 8
@@ -74,6 +77,33 @@ class _CachedFile:
     warnings: tuple[str, ...]
 
 
+def _hidden_receipts(cache: Mapping[str, _CachedFile]) -> set[str]:
+    paths = receipt_ref_index(cache)
+    dependents: dict[str, set[str]] = {}
+    for relative, cached in cache.items():
+        record = cached.record
+        if record is None or record.kind != "receipt":
+            continue
+        refs = record.meta.get("refs")
+        if not isinstance(refs, (list, tuple)):
+            continue
+        for ref in refs:
+            if isinstance(ref, str):
+                resolved = paths.get(_normalize_path(ref))
+                if resolved is not None:
+                    dependents.setdefault(resolved, set()).add(relative)
+    hidden = {relative for relative, cached in cache.items() if cached.hidden}
+    pending = list(hidden)
+    receipts: set[str] = set()
+    while pending:
+        for relative in dependents.get(pending.pop(), ()):
+            if relative not in hidden:
+                hidden.add(relative)
+                receipts.add(relative)
+                pending.append(relative)
+    return receipts
+
+
 class MarkdownSource:
     def __init__(
         self, root: Path, companion_dir: str | None = None, min_interval: float = 2.0,
@@ -95,6 +125,7 @@ class MarkdownSource:
         visited: set[Path] = set()
         while pending:
             directory = pending.pop()
+            sensitive_directory = sensitive_path((directory.relative_to(self._root) / "note.md").as_posix())
             try:
                 resolved = directory.resolve()
                 if not resolved.is_relative_to(self._root) or resolved in visited:
@@ -118,22 +149,26 @@ class MarkdownSource:
                                 continue
                             candidates.append((relative, path, entry))
                         except (OSError, RuntimeError):
-                            warnings.append("walk_error")
+                            if not sensitive_directory:
+                                warnings.append("walk_error")
             except (OSError, RuntimeError):
-                warnings.append("walk_error")
+                if not sensitive_directory:
+                    warnings.append("walk_error")
         candidates.sort(key=lambda item: item[0])
         stats = _parallel_map(_stat_entry, [entry for _, _, entry in candidates])
         for (relative, path, _), stat in zip(candidates, stats):
             if stat is None:
-                warnings.append("walk_error")
-            elif stat.st_size:
+                if not sensitive_path(relative):
+                    warnings.append("walk_error")
+            elif stat.st_size or sensitive_path(relative):
                 files[relative] = (path, stat)
         return files, tuple(sorted(warnings))
 
     def _find_companion(self, files: Mapping[str, object]) -> str | None:
         if self._companion_dir is not None:
-            return PurePosixPath(self._companion_dir.replace("\\", "/")).as_posix()
-        names = set(files)
+            directory = PurePosixPath(self._companion_dir.replace("\\", "/")).as_posix()
+            return None if sensitive_path(directory + "/note.md") else directory
+        names = {path for path in files if not sensitive_path(path)}
         for relative in sorted(names):
             path = PurePosixPath(relative)
             if path.name == "Core.md" and (path.parent / "Last-Session.md").as_posix() in names:
@@ -164,6 +199,8 @@ class MarkdownSource:
         self, relative: str, path: Path, stat: os.stat_result, companion: str | None,
     ) -> _CachedFile:
         signature = (relative, stat.st_mtime_ns, stat.st_size)
+        if sensitive_path(relative):
+            return _CachedFile(signature, None, True, ())
         try:
             text = self._read_file(path)
         except _SkippedSymlink:
@@ -216,8 +253,10 @@ class MarkdownSource:
             loaded = _parallel_map(lambda item: self._load(*item, companion), to_load)
             cache.update((item[0], cached) for item, cached in zip(to_load, loaded))
             cache = dict(sorted(cache.items()))
+            hidden_receipts = _hidden_receipts(cache)
             warnings = walk_warnings + tuple(
-                warning for cached in cache.values() for warning in cached.warnings
+                warning for relative, cached in cache.items() if relative not in hidden_receipts
+                for warning in cached.warnings
             )
             changed = (
                 self._snapshot is None or cache != self._cache
@@ -231,8 +270,10 @@ class MarkdownSource:
                     generation=generation, scanned_at=datetime.now(timezone.utc), root=self._root,
                     # Project names are only known once every record is read; receipt titles drop them here.
                     records=with_receipt_titles({
-                        cached.record.rid: cached.record for cached in cache.values() if cached.record is not None}),
-                    companion_dir=companion, hidden_private=sum(cached.hidden for cached in cache.values()),
+                        cached.record.rid: cached.record for relative, cached in cache.items()
+                        if cached.record is not None and relative not in hidden_receipts}),
+                    companion_dir=companion,
+                    hidden_private=sum(cached.hidden for cached in cache.values()) + len(hidden_receipts),
                     warnings=warnings,
                 )
             self._last_check = time.monotonic()

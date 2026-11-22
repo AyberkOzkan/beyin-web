@@ -82,6 +82,66 @@ class APITests(unittest.TestCase):
         for rid in self.server.source.snapshot().records:
             self.assertNotIn(marker, json.dumps(self.payload("/records/" + rid)))
 
+    def test_sensitive_sources_and_dependent_receipts_never_reach_any_endpoint(self) -> None:
+        endpoints = (*ENDPOINTS.values(), "/graph?receipts=1&unresolved=1&connected_only=0", "/goals")
+        before = {endpoint: self.payload(endpoint) for endpoint in endpoints}
+        hidden = {
+            "Müşteriler/acme.md": "---\nkind: fact\nproject: CLIENT-PROJECT\n---\n# CLIENT-TITLE\n\nCLIENT-BODY\n",
+            "notes/Finans/2026/plan.md": "---\nvisibility: private\n---\n# FINANCE-TITLE\n\nFINANCE-BODY\n",
+            "receipts/client-source.md": '---\nkind: receipt\ncreated_at: invalid\nunsupported: |\n  partial\n'
+                                         'refs: ["notes/atlas.md", "Müşteriler/acme", "plan.md"]\n---\n'
+                                         'CLIENT-RECEIPT-SUMMARY\nÖğrenilen: CLIENT-LEARNED\n',
+            "receipts/private-source.md": '---\nkind: receipt\ncreated_at: "2026-01-12T12:00:00+03:00"\n'
+                                          'refs: ["gizli"]\n---\nPRIVATE-SOURCE-SUMMARY\n',
+        }
+        for relative, text in hidden.items():
+            path = self.vault / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        forbidden = (*hidden, "CLIENT-PROJECT", "CLIENT-TITLE", "CLIENT-BODY", "FINANCE-TITLE", "FINANCE-BODY",
+                     "CLIENT-RECEIPT-SUMMARY", "CLIENT-LEARNED", "PRIVATE-SOURCE-SUMMARY")
+        for endpoint in (*endpoints, *("/search?q=" + quote(value) for value in forbidden),
+                         *("/records/" + make_rid(path) for path in hidden)):
+            with self.subTest(endpoint=endpoint):
+                status = 404 if endpoint.startswith("/records/") and endpoint != ENDPOINTS["record"] else 200
+                payload = self.payload(endpoint, status)
+                encoded = json.dumps(payload, ensure_ascii=False)
+                for value in forbidden:
+                    self.assertNotIn(value, encoded)
+                if endpoint in before:
+                    expected = {**before[endpoint], "generation": payload["generation"]}
+                    if endpoint in {"/health", "/pulse"}:
+                        expected["hidden_private"] += len(hidden)
+                    if endpoint == "/pulse":
+                        expected["scanned_at"] = payload["scanned_at"]
+                    self.assertEqual(payload, expected)
+        for rid in self.server.source.snapshot().records:
+            encoded = json.dumps(self.payload("/records/" + rid), ensure_ascii=False)
+            for value in forbidden:
+                self.assertNotIn(value, encoded)
+
+    def test_all_untrusted_markers_remain_visible_with_unchanged_record_metadata(self) -> None:
+        before = self.payload("/health")["hidden_private"]
+        cases = {
+            "untrusted.md": ({"trust": "untrusted"}, "trust: untrusted"),
+            "trusted-false.md": ({"trusted": False}, "trusted: false"),
+            "trusted-false-json.md": ({"trusted": False}, '{"trusted": false}'),
+            "status-untrusted.md": ({"status": "untrusted"}, "status: untrusted"),
+            "kind-untrusted.md": ({"kind": "untrusted"}, "kind: untrusted"),
+        }
+        for name, (_, frontmatter) in cases.items():
+            (self.vault / "notes" / name).write_text(f"---\n{frontmatter}\n---\n# {name}\nVISIBLE-TRUST-BODY\n",
+                                                   encoding="utf-8")
+        for name, (meta, _) in cases.items():
+            record = self.payload("/records/" + make_rid("notes/" + name))
+            self.assertEqual(record["kind"], meta.get("kind", "note"))
+            self.assertEqual(record["meta"], {key: value for key, value in meta.items() if key != "kind"})
+            self.assertIn("VISIBLE-TRUST-BODY", record["body"])
+            self.assertEqual(set(record), set(self.payload(ENDPOINTS["record"])))
+        results = self.payload("/search?q=VISIBLE-TRUST-BODY")["results"]
+        self.assertEqual({record["rid"] for record in results}, {make_rid("notes/" + name) for name in cases})
+        self.assertEqual(self.payload("/health")["hidden_private"], before)
+
     def test_receipt_prefix_tracks_visible_projects_and_preserves_explicit_titles(self) -> None:
         body = "roundtrip: **Başlıkla** aranabilen çalışma tamamlandı. Devam."
         title = "Başlıkla aranabilen çalışma tamamlandı"
