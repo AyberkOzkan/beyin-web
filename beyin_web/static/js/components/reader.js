@@ -6,9 +6,52 @@ import { withoutLeadingTitle } from "../pages/knowledge-model.js";
 import { badge, emptyState, errorState, skeleton } from "./index.js";
 import { createContextPanel } from "./context-panel.js";
 import { recordKind } from "../pages/knowledge-model.js";
+import { taskHandoff } from "../handoff.js";
+
+export function createHandoff(text) {
+  let destroyed = false;
+  let timer;
+  const button = el("button", { type: "button", class: "button handoff-button" }, icon("bot"), t("handoff.button"));
+  const status = el("span", { class: "muted handoff-status", role: "status" });
+  const fallback = el("textarea", { class: "handoff-fallback", readonly: true, hidden: true,
+    "aria-label": t("handoff.fallback") });
+  const root = el("div", { class: "handoff" }, button, status, fallback);
+  function setIcon(name) { button.replaceChildren(icon(name), document.createTextNode(t("handoff.button"))); }
+  async function copy() {
+    button.disabled = true;
+    clearTimeout(timer);
+    setIcon("bot");
+    status.textContent = "";
+    fallback.hidden = true;
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("clipboard_unavailable");
+      await navigator.clipboard.writeText(text);
+      if (destroyed) return;
+      status.textContent = t("handoff.copied");
+      setIcon("check");
+      timer = setTimeout(() => setIcon("bot"), 2000);
+    } catch {
+      if (destroyed) return;
+      fallback.value = text;
+      fallback.hidden = false;
+      fallback.focus();
+      fallback.select();
+      status.textContent = t("handoff.fallback");
+    } finally {
+      if (!destroyed) button.disabled = false;
+    }
+  }
+  button.addEventListener("click", copy);
+  return { root, destroy() {
+    destroyed = true;
+    clearTimeout(timer);
+    button.removeEventListener("click", copy);
+  } };
+}
 
 export function createReader(record) {
   let destroyed = false;
+  let handoff;
   const root = el("article", { class: "card record-reader", "data-rid": record.rid });
   const path = el("input", { class: "reader-path", readonly: true, value: record.path,
     "aria-label": t("knowledge.path"), hidden: true });
@@ -54,7 +97,8 @@ export function createReader(record) {
   mountMarkdown(body, withoutLeadingTitle(record.body, record.title), record.wikilinks);
   if (record.kind === "task") {
     const meta = record.meta || {};
-    root.append(el("dl", { class: "reader-task context-fields" },
+    handoff = createHandoff(taskHandoff(record, { t, formatDate }));
+    root.append(handoff.root, el("dl", { class: "reader-task context-fields" },
       el("dt", {}, t("knowledge.status")), el("dd", { "data-field": "status" }, badge(meta.status, "status")),
       el("dt", {}, t("knowledge.owner")), el("dd", { "data-field": "owner" }, meta.owner || t("knowledge.unspecified")),
       el("dt", {}, t("knowledge.nextAction")), el("dd", { "data-field": "next_action" }, meta.next_action || t("knowledge.unspecified"))),
@@ -64,6 +108,7 @@ export function createReader(record) {
   return { root, destroy() {
     if (destroyed) return;
     destroyed = true;
+    handoff?.destroy();
     document.dispatchEvent(new CustomEvent("beyin:record", { detail: { obsidianUri: null } }));
     copy.removeEventListener("click", copyPath);
     document.removeEventListener("keydown", escape);

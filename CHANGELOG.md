@@ -3,6 +3,7 @@
 ## Yayımlanmamış
 
 - Yerel arama sözcük başından eşleşir, tırnakla tam ifade arar ve Türkçe harflerle tam eşleşenleri öne alır; `ısı → projesi` yanlış eşleşmesi düzeltildi. `cinar → Çınar` ve `api → API` katlaması korunur.
+- Proje ve görev sayfalarına **Ajana ver** düğmesi eklendi: mevcut durum ve kaynak yolları sohbete yapıştırılacak kısa bir Markdown blok olarak kopyalanır; vault'a ya da sunucuya yazılmaz.
 
 ## 0.2.2 (2026-10-18)
 

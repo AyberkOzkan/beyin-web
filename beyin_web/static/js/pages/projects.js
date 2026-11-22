@@ -6,6 +6,8 @@ import { mountMarkdown } from "../markdown.js";
 import { scrollTo } from "../accessibility.js";
 import { withoutLeadingTitle } from "./knowledge-model.js";
 import { splitNote, taskIcon, filterProjects, projectCounts, newestProject, projectHash, firstSentence } from "./projects-model.js";
+import { projectHandoff } from "../handoff.js";
+import { createHandoff } from "../components/reader.js";
 
 let active;
 
@@ -62,6 +64,8 @@ function showEmpty(state, key = "project") {
 }
 
 function showProjectLoading(state) {
+  state.handoff?.destroy();
+  state.handoff = null;
   state.page.setAttribute("aria-busy", "true");
   state.middle.replaceChildren(skeleton(5));
   for (const section of state.sections) section.content.replaceChildren(skeleton(3));
@@ -134,8 +138,10 @@ async function loadProject(state) {
     if (!current(state) || version !== state.projectVersion) return;
     const project = data.project;
     const note = el("div", { id: "projects-note" });
+    state.handoff = createHandoff(projectHandoff(data, { t, formatDate }));
     state.middle.replaceChildren(el("header", { class: "projects-detail-heading" },
-      el("h2", { id: "projects-detail-title" }, project.title || project.name),
+      el("div", { class: "projects-title-row" },
+        el("h2", { id: "projects-detail-title" }, project.title || project.name), state.handoff.root),
       el("div", { class: "projects-status row" }, progress(project), activity(project.last_activity))), note);
     if (data.note) void loadNote(state, data.note, note);
     else note.append(empty("note"));
@@ -160,6 +166,8 @@ async function loadProject(state) {
     state.page.setAttribute("aria-busy", "false");
   } catch (error) {
     if (!current(state) || version !== state.projectVersion) return;
+    state.handoff?.destroy();
+    state.handoff = null;
     if (error.code === "not_found") { showEmpty(state); return; }
     const retry = () => { if (current(state)) void loadProject(state); };
     state.middle.replaceChildren(errorState(t("projects.project.error"), retry));
@@ -231,6 +239,7 @@ export function render(root, params = {}) {
 export function destroy() {
   if (!active) return;
   active.listeners.abort();
+  active.handoff?.destroy();
   active.root.replaceChildren();
   active = null;
 }

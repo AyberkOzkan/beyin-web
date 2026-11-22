@@ -16,6 +16,9 @@
 .projects-page .progress meter { min-width: 0; flex: 1; }
 .projects-detail-heading { border-bottom: 1px solid var(--line); margin-bottom: 24px; padding-bottom: 20px; }
 .projects-detail-heading h2 { font-size: 40px; }
+.projects-title-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+.projects-title-row h2 { margin-bottom: 0; }
+.projects-title-row .handoff { flex: 1 1 160px; margin-bottom: 0; }
 .projects-status { color: var(--ink-soft); font-size: 13px; }
 .projects-status .progress { flex: 1 1 160px; }
 .projects-status time { flex: 1 1 160px; }

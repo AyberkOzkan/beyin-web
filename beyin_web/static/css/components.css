@@ -38,6 +38,9 @@
 .button, .icon-button, .local-status { display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; }
 a.button { color: var(--ink); text-decoration: none; }
 .icon-button { width: 40px; height: 40px; padding: 8px; }
+.handoff { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; margin-bottom: 16px; }
+.handoff-status { font-size: 13px; overflow-wrap: anywhere; }
+.handoff-fallback { flex-basis: 100%; width: 100%; min-width: 0; min-height: 180px; resize: vertical; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--paper); color: var(--ink); }
 .skeleton { display: grid; gap: 12px; }
 .skeleton-line { height: 14px; border-radius: 5px; background: var(--line); }
 .skeleton-line:last-child { width: 60%; }
