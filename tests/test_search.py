@@ -18,6 +18,7 @@ class SearchTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         vault = make_vault(Path(temporary.name))
+        self.vault = vault
         (vault / "notes" / "arama.md").write_text(
             '\ufeff---\r\nproject: atlas\r\n---\r\n# Üretim günlüğü\r\n\r\n'
             'Bu çalışma ısı ölçümü içindir. Çalışma sırasında ISI izlenir.\r\n',
@@ -31,6 +32,14 @@ class SearchTests(unittest.TestCase):
             for record in self.snapshot.records.values() if classify(record) == "receipt"
         ]
         self.note_rid = make_rid("notes/arama.md")
+
+    def add_notes(self, notes: dict[str, tuple[str, str]]) -> dict[str, str]:
+        for name, (title, body) in notes.items():
+            (self.vault / "notes" / f"{name}.md").write_text(
+                f"---\ntitle: {title}\n---\n{body}", encoding="utf-8",
+            )
+        self.snapshot = MarkdownSource(self.vault).snapshot()
+        return {name: make_rid(f"notes/{name}.md") for name in notes}
 
     def record(self, path: str, title: str, body: str, day: int = 1) -> Record:
         record, warning = build_record(path, {"title": title}, body,
@@ -57,13 +66,95 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(result[0]["kind"], "note")
         self.assertEqual(result[0]["project"], "atlas")
 
-    def test_dotted_dotless_and_ascii_i_have_identical_results(self) -> None:
+    def test_dotted_dotless_and_ascii_i_preserve_folded_matches(self) -> None:
         expected = search(self.snapshot, self.receipts, "ısı")
         self.assertIn(self.note_rid, [item["rid"] for item in expected])
         for query in ("ISI", "İSİ", "isi", "Isı"):
-            self.assertEqual(search(self.snapshot, self.receipts, query), expected)
+            self.assertEqual({item["rid"] for item in search(self.snapshot, self.receipts, query)},
+                             {item["rid"] for item in expected})
         result = next(item for item in expected if item["rid"] == self.note_rid)
         self.assertEqual([result["snippet"][start:end] for start, end in result["highlights"]], ["ısı", "ISI"])
+
+    def test_words_match_only_at_alphanumeric_boundaries_and_allow_prefixes(self) -> None:
+        rids = self.add_notes({
+            "inside": ("Unrelated", "projesi kişisel aısı 2ısı çısı"),
+            "heating": ("Isıtma planı", "Isı ölçümü"),
+            "prefix": ("Plans", "projeler"),
+            "boundaries": ("Boundaries", "ısı-ısı_ısı/ısı (ısı) 🙂ısı"),
+        })
+        results = {item["rid"]: item for item in search(self.snapshot, [], "ısı")}
+        self.assertNotIn(rids["inside"], results)
+        self.assertIn(rids["heating"], results)
+        result = results[rids["boundaries"]]
+        self.assertEqual([result["snippet"][left:right] for left, right in result["highlights"]],
+                         ["ısı"] * 6)
+        self.assertIn(rids["prefix"], {item["rid"] for item in search(self.snapshot, [], "proje")})
+
+    def test_exact_turkish_letters_rank_before_folded_count_and_date(self) -> None:
+        rids = self.add_notes({
+            "dotless": ("Dotless", "ısı ısım"),
+            "dotted": ("Dotted", "isi İsim"),
+            "many-folded": ("Many folded", "isi " * 6),
+            "one-exact": ("One exact", "ısı " + "isi " * 6),
+            "title-folded": ("İsim", ""),
+        })
+        dotless = self.snapshot.records[rids["dotless"]]
+        records = dict(self.snapshot.records)
+        records[dotless.rid] = replace(dotless, mtime=datetime(2000, 1, 1, tzinfo=timezone.utc))
+        snapshot = replace(self.snapshot, records=records)
+        for query, first, second in (("ısı", "dotless", "dotted"), ("isim", "dotted", "dotless")):
+            with self.subTest(query=query):
+                ordered = [item["rid"] for item in search(snapshot, [], query)]
+                self.assertLess(ordered.index(rids[first]), ordered.index(rids[second]))
+                self.assertEqual(ordered[0], rids["title-folded"])
+        ordered = [item["rid"] for item in search(snapshot, [], "ısı")]
+        self.assertLess(ordered.index(rids["dotless"]), ordered.index(rids["many-folded"]))
+        self.assertLess(ordered.index(rids["dotless"]), ordered.index(rids["one-exact"]))
+
+    def test_ascii_folding_still_finds_cinar_and_api(self) -> None:
+        rids = self.add_notes({"folding": ("Çınar API", "Çınar ve API")})
+        for query, highlighted in (("cinar", "Çınar"), ("api", "API")):
+            result = next(item for item in search(self.snapshot, [], query) if item["rid"] == rids["folding"])
+            self.assertEqual([result["snippet"][left:right] for left, right in result["highlights"]],
+                             [highlighted])
+
+    def test_phrases_require_adjacent_words_and_preserve_original_highlights(self) -> None:
+        rids = self.add_notes({
+            "phrase": ("Beyin", "🧠 Son oturum bitti."),
+            "split": ("Beyin", "Son başarılı oturum bitti."),
+            "whitespace": ("Beyin", "🧠 Son \t\n  oturum bitti."),
+            "inside-phrase": ("Beyin", "Enson oturum bitti."),
+            "title-phrase": ("Son oturum", "Beyin"),
+        })
+        expected = {rids[name] for name in ("phrase", "whitespace", "title-phrase")}
+        for query in ('"son oturum" beyin', '“son oturum” beyin', 'beyin "son oturum',
+                      'beyin "son   \n oturum"', '"son oturum" beyin "SON OTURUM" ""'):
+            with self.subTest(query=query):
+                results = search(self.snapshot, [], query)
+                self.assertEqual({item["rid"] for item in results}, expected)
+                for item in results:
+                    spans = [item["snippet"][left:right] for left, right in item["highlights"]]
+                    if item["rid"] == rids["phrase"]:
+                        self.assertEqual(spans, ["Son oturum"])
+                    elif item["rid"] == rids["whitespace"]:
+                        self.assertEqual(spans, ["Son \t\n  oturum"])
+        unquoted = {item["rid"] for item in search(self.snapshot, [], "son oturum beyin")}
+        self.assertEqual(unquoted, expected | {rids["split"]})
+        title_result = next(item for item in search(self.snapshot, [], '"son oturum"')
+                            if item["rid"] == rids["title-phrase"])
+        self.assertEqual(title_result["snippet"], "Son oturum")
+        self.assertEqual(title_result["highlights"], [[0, 10]])
+        for query in ('""', '“”', ' \t "" “ ” " \n'):
+            self.assertEqual(search(self.snapshot, [], query), [])
+        self.assertEqual(search(self.snapshot, [], '"" son'), search(self.snapshot, [], "son"))
+
+    def test_exact_phrase_ranking_normalises_whitespace(self) -> None:
+        rids = self.add_notes({
+            "exact-phrase": ("Exact", "Isı \n\t ölçümü"),
+            "folded-phrase": ("Folded", "İsi ölçümü isi ölçümü"),
+        })
+        ordered = [item["rid"] for item in search(self.snapshot, [], '"ısı ölçümü"')]
+        self.assertLess(ordered.index(rids["exact-phrase"]), ordered.index(rids["folded-phrase"]))
 
     def test_all_query_words_are_required_across_title_and_body(self) -> None:
         self.assertEqual([item["rid"] for item in search(self.snapshot, self.receipts, "calisma isi")], [self.note_rid])
@@ -110,7 +201,7 @@ class SearchTests(unittest.TestCase):
     def test_overlapping_highlights_merge_and_long_query_is_not_truncated(self) -> None:
         record = self.record("overlap.md", "Overlap", "çalışma")
         snapshot = replace(self.snapshot, records={record.rid: record})
-        result = search(snapshot, [], "calisma lisma")[0]
+        result = search(snapshot, [], "cal calisma")[0]
         self.assertEqual(result["highlights"], [[0, 7]])
         word = "ş" * 200
         record = self.record("long-word.md", "Long word", "prefix " + word + " suffix")

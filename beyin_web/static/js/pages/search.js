@@ -3,7 +3,7 @@ import { el, icon } from "../dom.js";
 import { t, formatDate, currentLocale } from "../i18n.js";
 import { badge, tabs, emptyState, errorState, skeleton } from "../components/index.js";
 import { preserveFocus } from "../accessibility.js";
-import { searchKinds, readSearchState, searchHash, searchApiParams, highlightParts,
+import { searchKinds, readSearchState, searchHash, searchApiParams, showPhraseHint, highlightParts,
   debounce, requestGate, commitSearchHistory } from "./search-model.js";
 
 const kindIcons = { note: "file-text", knowledge: "book-open", task: "list-todo", receipt: "scroll-text", memory: "brain" };
@@ -40,6 +40,7 @@ function choose(state, changes = {}, commit = true) {
 }
 
 function updateDescription(state) {
+  state.phraseHint.hidden = !showPhraseHint(state.query);
   state.description.replaceChildren();
   if (state.query.kip === "beyin") state.description.append(el("p", { class: "search-explanation muted" }, t("search.beyinDescription")));
 }
@@ -188,6 +189,9 @@ export function render(root, params = {}) {
     "aria-label": t("search.clear") }, icon("x"));
   const form = el("form", { class: "search-form" }, icon("search"), state.input, state.clear,
     el("button", { class: "button search-submit", type: "submit" }, t("search.submit")));
+  state.phraseHint = el("p", { id: "search-phrase-hint", class: "search-phrase-hint muted",
+    hidden: !showPhraseHint(state.query) }, t("search.phraseHint"));
+  state.input.setAttribute("aria-describedby", state.phraseHint.id);
   state.modes = el("div", { class: "search-modes" }, skeleton(1));
   state.kind = el("select", { id: "search-kind" }, el("option", { value: "" }, t("search.allKinds")),
     searchKinds.map(kind => el("option", { value: kind }, t(`search.kind.${kind}`))));
@@ -198,7 +202,7 @@ export function render(root, params = {}) {
   state.notices = el("div", { class: "search-notices", "aria-live": "polite" });
   state.results = el("section", { class: "search-results stack", "aria-label": t("search.results"), "aria-busy": "true" }, skeleton(4));
   state.root.append(el("header", {}, el("h1", {}, t("page.search.title")), el("p", { class: "muted" }, t("search.subtitle"))),
-    form, state.modes, el("div", { class: "search-filters row" },
+    form, state.phraseHint, state.modes, el("div", { class: "search-filters row" },
       el("div", { class: "search-kind-filter" }, el("label", { for: state.kind.id }, t("search.kind")), state.kind), state.project),
     state.description, state.summary, state.notices, state.results);
   root.replaceChildren(state.root);

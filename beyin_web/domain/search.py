@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from datetime import datetime, timezone
 from typing import Protocol
@@ -30,14 +31,29 @@ def search_fold(text: str) -> str:
     return "".join(folded)
 
 
-def _matches(text: str, words: tuple[str, ...]) -> list[tuple[int, int]]:
-    matches: set[tuple[int, int]] = set()
-    for word in words:
-        start = text.find(word)
-        while start >= 0:
-            matches.add((start, start + len(word)))
-            start = text.find(word, start + 1)
-    return sorted(matches)
+def _turkish_lower(text: str) -> str:
+    return text.replace("İ", "i").replace("I", "ı").lower()
+
+
+def _parse_query(q: str) -> tuple[tuple[str, str], ...]:
+    terms: dict[str, str] = {}
+    for index, part in enumerate(q.replace("“", '"').replace("”", '"').split('"')):
+        pieces = [" ".join(part.split())] if index % 2 else part.split()
+        for piece in pieces:
+            if piece:
+                terms.setdefault(search_fold(piece), _turkish_lower(piece))
+    return tuple(terms.items())
+
+
+def _matches(text: str, pattern: re.Pattern[str]) -> list[tuple[int, int]]:
+    matches: list[tuple[int, int]] = []
+    position = 0
+    while (match := pattern.search(text, position)) is not None:
+        start, end = match.span()
+        if start == 0 or not text[start - 1].isalnum():
+            matches.append((start, end))
+        position = start + 1
+    return matches
 
 
 def _snippet(text: str, matches: list[tuple[int, int]]) -> tuple[str, list[list[int]]]:
@@ -71,11 +87,13 @@ def search(
     kind: str | None = None, project: str | None = None, limit: int = 20,
 ) -> list[dict[str, object]]:
     """Search title and body; kind accepts stored kinds or classification names."""
-    words = tuple(dict.fromkeys(search_fold(q).split()))
-    if not words or limit <= 0:
+    terms = _parse_query(q)
+    if not terms or limit <= 0:
         return []
+    patterns = [(re.compile(r"\s+".join(re.escape(word) for word in folded.split(" "))), exact)
+                for folded, exact in terms]
     receipt_by_rid = {receipt.rid: receipt for receipt in receipts}
-    ranked: list[tuple[tuple[bool, int, float, str], dict[str, object]]] = []
+    ranked: list[tuple[tuple[bool, int, int, float, str], dict[str, object]]] = []
     for record in snapshot.records.values():
         category = classify(record)
         if category in {"index", "rejected"} or (kind is not None and kind not in {record.kind, category}):
@@ -93,10 +111,18 @@ def search(
             continue
         title = search_fold(record.title)
         body = search_fold(record.body)
-        if not all(word in title or word in body for word in words):
+        found = [(_matches(title, pattern), _matches(body, pattern), exact)
+                 for pattern, exact in patterns]
+        if any(not title_spans and not body_spans for title_spans, body_spans, _ in found):
             continue
-        title_matches = _matches(title, words)
-        body_matches = _matches(body, words)
+        title_matches = sorted({span for title_spans, _, _ in found for span in title_spans})
+        body_matches = sorted({span for _, body_spans, _ in found for span in body_spans})
+        exact_count = sum(
+            _turkish_lower(" ".join(original[left:right].split())) == exact
+            for title_spans, body_spans, exact in found
+            for original, spans in ((record.title, title_spans), (record.body, body_spans))
+            for left, right in spans
+        )
         snippet, highlights = _snippet(
             record.body if body_matches else record.title,
             body_matches if body_matches else title_matches,
@@ -104,7 +130,7 @@ def search(
         modified = receipt.created_at if receipt is not None else record.mtime
         if modified.utcoffset() is None:
             raise ValueError("Timestamps must be timezone-aware")
-        rank = (not bool(title_matches), -(len(title_matches) + len(body_matches)),
+        rank = (not bool(title_matches), -exact_count, -(len(title_matches) + len(body_matches)),
                 -modified.astimezone(timezone.utc).timestamp(), record.rid)
         ranked.append((rank, {**_summary(record), "snippet": snippet, "highlights": highlights}))
     return [result for _, result in sorted(ranked, key=lambda item: item[0])[:limit]]

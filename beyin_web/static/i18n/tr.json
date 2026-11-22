@@ -243,6 +243,7 @@
   "search.pulseError": "Arama kipleri yüklenemedi. Lütfen yeniden deneyin.",
   "search.projectsError": "Proje süzgeci yüklenemedi. Lütfen yeniden deneyin.",
   "search.projectsEmpty": "Henüz bir proje bulunmuyor.",
+  "search.phraseHint": "Tam ifade için tırnak kullanın: \"son oturum\"",
   "page.memory.title": "Hafıza",
   "page.memory.description": "Asistan beni nasıl tanıyor, hangi kurallara uyuyor?",
   "memory.identity.title": "Kimlik",

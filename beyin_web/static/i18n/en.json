@@ -243,6 +243,7 @@
   "search.pulseError": "The search modes could not be loaded. Please try again.",
   "search.projectsError": "The project filter could not be loaded. Please try again.",
   "search.projectsEmpty": "There are no projects yet.",
+  "search.phraseHint": "Use quotes for an exact phrase: \"last session\"",
   "page.memory.title": "Memory",
   "page.memory.description": "How does the assistant know me, and which rules does it follow?",
   "memory.identity.title": "Identity",

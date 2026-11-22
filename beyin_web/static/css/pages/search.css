@@ -13,7 +13,7 @@
 .search-filters select { max-width: 100%; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-control); padding: 8px 12px; }
 .search-project-filter .skeleton { width: 180px; }
 .search-modes:empty, .search-notices:empty, .search-page > div:empty, .search-summary:empty { display: none; }
-.search-summary, .search-explanation, .search-notices p { margin: 0; }
+.search-summary, .search-explanation, .search-phrase-hint, .search-notices p { margin: 0; }
 .search-notices { display: grid; gap: 8px; }
 .search-warning { color: var(--ink-soft); }
 .search-warning .icon { color: var(--amber); }

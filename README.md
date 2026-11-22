@@ -71,6 +71,8 @@ Markdown dosyaları Beyin için doğru bir tercih, ama bir dosya listesine bakı
 | Hafıza | Ajan beni nasıl tanıyor, hangi kurallara uyuyor? | Companion klasörü: kimlik, kurallar, son oturum, konular |
 | Raporlar | Bu hafta ne oldu, birikim nereye gidiyor? | Receipt'lerden ve notlardan sayılır; yapay zekâ özeti değildir |
 
+Arama ipuçları: yerel arama sözcük başından eşleşir; tırnaklar tam ifade arar (`"son oturum"`), Türkçe harfiyle tam eşleşenler önce gelir. `cinar` → `Çınar` ve `api` → `API` eşleşmeleri korunur.
+
 ## Kullanırken
 
 Kısayola tıkla, tarayıcıda açılsın. Zaten açıksa ikinci tıklama yeni bir sunucu başlatmaz, çalışanı yeniden açar.
@@ -102,7 +104,7 @@ Kısa cevap: neredeyse hiçbir şey.
 - **Not düzenleyici değildir.** Notları yazmak ve değiştirmek Obsidian'ın ve ajanının işi. Raporlar da yalnızca eldeki kayıtları sayar; model çağrılmaz.
 - **Ayrı bir proje.** avenoxbeyin'in parçası değil ve onun güncellemesiyle gelmez; aynı lisansla (MIT) bu depoda geliştiriliyor.
 
-Şimdilik olmayanlar: koyu tema ve telefon düzeni (en dar genişlik **1.024 px**). Arama `ı` ile `i`'yi ayırmaz.
+Şimdilik olmayanlar: koyu tema ve telefon düzeni (en dar genişlik **1.024 px**).
 
 ## Güvenlik
 
@@ -237,6 +239,8 @@ python scripts/measure.py VAULT --api --no-beyin --repeat 20 --idle 60
 ## In English
 
 beyin-web is a local web interface for [avenoxbeyin](https://github.com/avenoxai/avenoxbeyin) ("Beyin"), a local second brain for coding agents that keeps everything in Markdown inside an Obsidian vault. It shows what Beyin has written there (projects, tasks, receipts, session cards, rules, knowledge notes) on plain pages, for people who do not want to learn Obsidian. **It needs a vault managed by Beyin; on its own it has nothing to show.** It never writes to Beyin's state folder, calls only `doctor` and `context --no-sync`, and writes to the vault only from the Goals page. Python 3.11+, no dependencies, no build step. To install, open your vault in your AI client and ask it to read [beyin-web.md](https://raw.githubusercontent.com/AyberkOzkan/beyin-web/main/beyin-web.md) and install beyin-web; or download the package from the [latest release](https://github.com/AyberkOzkan/beyin-web/releases/latest) and run `python3 -m beyin_web --install --vault "/home/deniz/Beyin"` in its folder. The interface is in Turkish and English (Settings, or `--lang en`); the documentation is in Turkish.
+
+Search tips: local search matches word beginnings; quotes search for an exact phrase (`"last session"`), and exact Turkish letter matches rank first. `cinar` still finds `Çınar`, and `api` still finds `API`.
 
 Security: the server listens only on `127.0.0.1`, with no external requests, telemetry or CDN. The `HttpOnly; SameSite=Strict` cookie carries a session value that becomes invalid when the server stops; the persistent token (`login-token` in the configuration folder) is used only in the login URL. Do not share that URL. The `token` file and the 30-day cookie left by 0.2.0 are removed on first start, so the old token no longer works. `--reuse` finds the running interface through a `running/<port>.json` lock file in the configuration folder.
 

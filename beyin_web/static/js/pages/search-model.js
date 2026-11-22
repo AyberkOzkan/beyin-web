@@ -10,6 +10,10 @@ export function readSearchState(source = {}) {
   };
 }
 
+export function showPhraseHint(source = {}) {
+  return readSearchState(source).kip === "notlar";
+}
+
 export function searchHash(source) {
   const state = readSearchState(source);
   const params = new URLSearchParams();

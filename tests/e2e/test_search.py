@@ -9,6 +9,28 @@ from tests.e2e.support import PageTestCase
 
 
 class SearchTests(PageTestCase):
+    def test_phrase_hint_is_local_only_and_beyin_receives_quotes(self) -> None:
+        self.open("#/arama")
+        hint = self.wait_for(".search-phrase-hint")
+        self.assertTrue(hint.is_displayed())
+        self.assertEqual(hint.text, self.messages["search.phraseHint"])
+        self.assertEqual(self.wait_for("#search-query").get_attribute("aria-describedby"), hint.get_attribute("id"))
+        self.type_query('"son oturum"', enter=True)
+        self.filled()
+        self.assertEqual(self.wait_for(".search-result mark").text, "Son oturum")
+        with patch.object(self.runtime, "context", wraps=self.runtime.context) as context:
+            self.wait_for('.search-modes [role=tab][aria-selected="false"]').click()
+            self.filled()
+            self.wait_until(lambda driver: context.called)
+            self.assertEqual(context.call_args.args, ('"son oturum"',))
+            self.assertFalse(self.all(".search-phrase-hint")[0].is_displayed())
+        self.wait_for('.search-modes [role=tab][aria-selected="false"]').click()
+        self.wait_until(lambda driver: self.wait_for(".search-phrase-hint").is_displayed())
+        self.filled()
+        self.assertEqual(self.console_errors(), [])
+        self.assert_clean_text()
+        self.assert_no_overflow()
+
     def test_receipt_has_readable_search_and_reader_titles(self) -> None:
         path = "receipts/" + "a" * 64 + ".md"
         title = "Başlıkla aranabilen çalışma tamamlandı"
@@ -193,5 +215,7 @@ class PlainSearchTests(PageTestCase):
         self.assertEqual(self.all(".search-explanation"), [])
         self.assertEqual([card.get_attribute("data-rid") for card in self.all(".search-result")],
                          [record["rid"] for record in self.golden("search")["results"]])
+        self.assertTrue(self.wait_for(".search-phrase-hint").is_displayed())
+        self.assertEqual(self.text(".search-phrase-hint"), self.messages["search.phraseHint"])
         self.assert_clean_text()
         self.assert_no_overflow()

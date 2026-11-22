@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { readSearchState, searchHash, searchApiParams, highlightParts, debounce,
+import { readSearchState, searchHash, searchApiParams, showPhraseHint, highlightParts, debounce,
   requestGate, commitSearchHistory, searchKinds } from "../../beyin_web/static/js/pages/search-model.js";
 import { render, destroy, handlesChanges } from "../../beyin_web/static/js/pages/search.js";
 
@@ -33,6 +33,25 @@ test("search state translates only the agreed API parameters", () => {
   assert.deepEqual(searchApiParams({ q: "  soru  ", kip: "beyin", tur: "knowledge", proje: "atlas" }),
     { q: "soru", mode: "beyin", kind: "knowledge", project: "atlas" });
   assert.deepEqual(searchApiParams({ kip: "unknown", tur: "fact", proje: "", other: "ignored" }), { q: "", mode: "local" });
+});
+
+test("quoted queries pass through addresses and both API modes unchanged", () => {
+  for (const q of ['"son oturum" beyin', '“son oturum”', '"son oturum', '""']) {
+    for (const kip of ["notlar", "beyin"]) {
+      const state = readSearchState(searchHash({ q, kip }));
+      assert.equal(state.q, q);
+      assert.deepEqual(searchApiParams(state), { q, mode: kip === "beyin" ? "beyin" : "local" });
+    }
+  }
+});
+
+test("phrase hint appears only in local search, including defaults and mode fallback", () => {
+  assert.equal(showPhraseHint(), true);
+  assert.equal(showPhraseHint({ kip: "notlar" }), true);
+  assert.equal(showPhraseHint({ kip: "unknown" }), true);
+  assert.equal(showPhraseHint("#/arama?q=%22son+oturum%22"), true);
+  assert.equal(showPhraseHint({ kip: "beyin" }), false);
+  assert.equal(showPhraseHint("#/arama?kip=beyin"), false);
 });
 
 test("highlight parts merge overlapping and adjacent ranges, clamp bounds and preserve text", () => {
