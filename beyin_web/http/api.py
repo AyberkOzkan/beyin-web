@@ -158,6 +158,7 @@ class API:
         self, path: str, query: dict[str, list[str]], snapshot: VaultSnapshot, now: datetime,
     ) -> tuple[dict[str, object], str | None]:
         allowed = {
+            "home": {"since"},
             "tasks": {"project", "status"}, "search": {"q", "mode", "kind", "project", "limit"},
             "graph": {"kinds", "project", "receipts", "unresolved", "connected_only", "focus", "depth"},
             "journal/heatmap": {"weeks"},
@@ -213,6 +214,8 @@ class API:
                 self._responses[key] = data
         else:
             data = self._responses[key]
+        if path == "home":
+            dynamic += (hashlib.sha256(params.get("since", "").encode("utf-8")).hexdigest()[:20],)
         etag = '"' + "-".join((str(snapshot.generation), *dynamic)) + '"'
         return data, None if beyin_search else etag
 
@@ -442,7 +445,7 @@ class API:
                     "threads": {"structured": companion.threads.structured, "raw": companion.threads.raw,
                                 "active": companion.threads.active, "closed": companion.threads.closed}}
         if path == "home":
-            return self._home(snapshot, models, now)
+            return self._home(snapshot, models, now, params.get("since"))
         raise APIError(404, "not_found")
 
     def _trash(self) -> list[dict[str, str]]:
@@ -577,13 +580,33 @@ class API:
         if any(kind not in valid for kind in kinds):
             raise APIError(400, "bad_request", parameter)
 
-    def _home(self, snapshot: VaultSnapshot, models: Models, now: datetime) -> dict[str, object]:
+    def _home(
+        self, snapshot: VaultSnapshot, models: Models, now: datetime, since: str | None = None,
+    ) -> dict[str, object]:
         tz = now.tzinfo
         assert tz is not None
         start = now.date() - timedelta(days=6)
         # A habit file changes with every tick; it is the Goals page's data, not a note someone worked on.
         records = [record for record in snapshot.records.values()
                    if classify(record) not in {"index", "rejected", "memory", "receipt"} and record.kind != "habit"]
+        window = None
+        if since is not None:
+            try:
+                at = datetime.fromisoformat(since)
+                if at.utcoffset() is None:
+                    raise ValueError("Missing timezone")
+            except ValueError:
+                raise APIError(400, "bad_request", "since") from None
+            earliest = now - timedelta(days=30)
+            clamped = at < earliest
+            at = max(at, earliest)
+            receipts = [receipt for receipt in models.receipts if receipt.created_at > at] if at <= now else []
+            changed = sorted((record for record in records if record.mtime > at),
+                             key=lambda record: (-record.mtime.timestamp(), record.path)) if at <= now else []
+            window = {"at": at.isoformat(), "clamped": clamped,
+                      "receipts": {"total": len(receipts),
+                                   "items": [self._receipt(receipt, snapshot, tz) for receipt in receipts[:10]]},
+                      "changed": {"total": len(changed), "items": [record_summary(record) for record in changed[:10]]}}
         categories = {name: [record for record in records if classify(record) == kind]
                       for name, kind in (("notes", "note"), ("knowledge", "knowledge"))}
         categories["open_tasks"] = [snapshot.records[task.rid] for task in models.tasks if task.status in OPEN_STATUSES]
@@ -615,7 +638,7 @@ class API:
                 "tasks": [self._task(task, snapshot) for task in models.tasks if task.status in {"active", "waiting", "blocked"}],
                 "recent": [record_summary(record) for record in sorted(records, key=lambda record: (-record.mtime.timestamp(), record.path))[:5]],
                 "week": {"days": week, "receipts": sum(week.values()), "changed": sum(week_start <= record.mtime.astimezone(tz).date() <= now.date() for record in records)},
-                "upcoming": upcoming}
+                "upcoming": upcoming, "since": window}
 
 
 def register_api(

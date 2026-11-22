@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { greetingKey, firstSentence, dailyQuote, weeklyBars, changeKey } from "../../beyin_web/static/js/pages/home-model.js";
+import { greetingKey, firstSentence, dailyQuote, weeklyBars, changeKey, sinceSummary, visitWindow, markVisit } from "../../beyin_web/static/js/pages/home-model.js";
 import { setMessages, t } from "../../beyin_web/static/js/i18n.js";
 
 const messages = JSON.parse(readFileSync(new URL("../../beyin_web/static/i18n/tr.json", import.meta.url), "utf8"));
@@ -56,4 +56,65 @@ test("weekly bars sort days and scale finite nonnegative counts", () => {
 test("counter change selects plus text or no-change text", () => {
   assert.equal(t(changeKey(3), { count: 3 }), "+3 son 7 günde");
   assert.equal(t(changeKey(0), { count: 0 }), "son 7 günde değişiklik yok");
+});
+
+function storage(values = {}) {
+  const items = new Map(Object.entries(values));
+  return { getItem: key => items.get(key) ?? null, setItem: (key, value) => items.set(key, value) };
+}
+
+const now = new Date("2026-01-12T16:00:00+03:00");
+const sinceKey = "beyin-web.home.since";
+const lastVisitKey = "beyin-web.home.lastVisit";
+
+test("visit window stays at the first visit until a new session", () => {
+  const local = storage(), session = storage();
+  assert.deepEqual(visitWindow(local, session, now), { since: null });
+  assert.equal(session.getItem(sinceKey), "none");
+  markVisit(local, now);
+  assert.deepEqual(visitWindow(local, session, now), { since: null });
+  const nextSession = storage();
+  assert.deepEqual(visitWindow(local, nextSession, now), { since: now.toISOString() });
+  markVisit(local, new Date(now.getTime() + 3600000));
+  assert.deepEqual(visitWindow(local, nextSession, now), { since: now.toISOString() });
+  assert.equal(nextSession.getItem(sinceKey), now.toISOString());
+});
+
+test("visit window and markVisit tolerate every storage failure", () => {
+  const fail = () => { throw new Error("storage blocked"); };
+  const brokenRead = { getItem: fail, setItem() {} };
+  const brokenWrite = { getItem: () => null, setItem: fail };
+  for (const [local, session] of [[brokenRead, storage()], [storage(), brokenRead],
+    [storage({ [lastVisitKey]: now.toISOString() }), brokenWrite], [undefined, storage()], [storage(), undefined]]) {
+    assert.deepEqual(visitWindow(local, session, now), { since: null });
+  }
+  assert.deepEqual(visitWindow(brokenRead, storage({ [sinceKey]: now.toISOString() }), now), { since: now.toISOString() });
+  assert.doesNotThrow(() => markVisit(brokenWrite, now));
+  assert.doesNotThrow(() => markVisit(undefined, now));
+});
+
+test("markVisit stores an ISO timestamp without moving the session window", () => {
+  const local = storage();
+  markVisit(local, now);
+  assert.equal(local.getItem(lastVisitKey), "2026-01-12T13:00:00.000Z");
+});
+
+test("since summary omits first visits and zero counts and labels clamped windows", () => {
+  const data = (receipts, changed, clamped = false) => ({ receipts: { total: receipts }, changed: { total: changed }, clamped });
+  assert.equal(sinceSummary(null, t), "");
+  assert.equal(sinceSummary(undefined, t), "");
+  assert.equal(sinceSummary(data(0, 0), t), "Son bakıştan beri değişen bir şey yok.");
+  assert.equal(sinceSummary(data(3, 5), t), "Son bakıştan beri: 3 iş geldi, 5 not değişti");
+  assert.equal(sinceSummary(data(0, 2), t), "Son bakıştan beri: 2 not değişti");
+  assert.equal(sinceSummary(data(2, 0), t), "Son bakıştan beri: 2 iş geldi");
+  assert.equal(sinceSummary(data(3, 5, true), t), "Son 30 günde: 3 iş geldi, 5 not değişti");
+  const english = JSON.parse(readFileSync(new URL("../../beyin_web/static/i18n/en.json", import.meta.url), "utf8"));
+  try {
+    setMessages(english);
+    assert.equal(sinceSummary(data(1, 1), t), "Since your last visit: 1 receipt arrived and 1 note changed");
+    assert.equal(sinceSummary(data(3, 5), t), "Since your last visit: 3 receipts arrived and 5 notes changed");
+    assert.equal(sinceSummary(data(0, 2, true), t), "In the last 30 days: 2 notes changed");
+    assert.equal(sinceSummary(data(2, 0), t), "Since your last visit: 2 receipts arrived");
+    assert.equal(sinceSummary(data(0, 0, true), t), "Nothing has changed since your last visit.");
+  } finally { setMessages(messages); }
 });

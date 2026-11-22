@@ -61,7 +61,7 @@ Markdown dosyaları Beyin için doğru bir tercih, ama bir dosya listesine bakı
 
 | Sayfa | Sorduğun | Nereden okur |
 | --- | --- | --- |
-| Ana Sayfa | Nerede kalmıştık, şu an ne açık? | Son oturum kartı, açık konular, görevler, receipt'ler |
+| Ana Sayfa | Nerede kalmıştık, şu an ne açık? | Son bakıştan beri gelenler, son oturum kartı, açık konular, görevler, receipt'ler; son bakış yalnızca tarayıcıda tutulur (port değişirse ilk ziyaret sayılır). |
 | Projeler | Bu proje ne durumda, sırada ne var? | `project` alanı, proje notu, `tasks/`, receipt'ler |
 | Hedefler | Kendime ne hedef koydum, ne kadar yol aldım? | `kind: goal` ve `kind: habit` notları (`goals/`) |
 | Bilgi | Bu konuda ne öğrenmiştik? | `knowledge/` notları ve bağlantıları |
@@ -239,11 +239,13 @@ python scripts/measure.py VAULT --api --no-beyin --repeat 20 --idle 60
 
 ## In English
 
-- **Hand to agent:** the button on a project or task page copies its current state as a short text to paste into a chat; it writes nothing to the vault.
-
 beyin-web is a local web interface for [avenoxbeyin](https://github.com/avenoxai/avenoxbeyin) ("Beyin"), a local second brain for coding agents that keeps everything in Markdown inside an Obsidian vault. It shows what Beyin has written there (projects, tasks, receipts, session cards, rules, knowledge notes) on plain pages, for people who do not want to learn Obsidian. **It needs a vault managed by Beyin; on its own it has nothing to show.** It never writes to Beyin's state folder, calls only `doctor` and `context --no-sync`, and writes to the vault only from the Goals page. Python 3.11+, no dependencies, no build step. To install, open your vault in your AI client and ask it to read [beyin-web.md](https://raw.githubusercontent.com/AyberkOzkan/beyin-web/main/beyin-web.md) and install beyin-web; or download the package from the [latest release](https://github.com/AyberkOzkan/beyin-web/releases/latest) and run `python3 -m beyin_web --install --vault "/home/deniz/Beyin"` in its folder. The interface is in Turkish and English (Settings, or `--lang en`); the documentation is in Turkish.
 
 Search tips: local search matches word beginnings; quotes search for an exact phrase (`"last session"`), and exact Turkish letter matches rank first. `cinar` still finds `Çınar`, and `api` still finds `API`.
+
+Home shows incoming work since your last visit, changed notes and tasks, the last session card and open threads. The last visit is stored only in your browser; opening the interface on another port counts as a first visit.
+
+**Hand to agent:** the button on a project or task page copies its current state as a short text to paste into a chat; it writes nothing to the vault.
 
 Security: the server listens only on `127.0.0.1`, with no external requests, telemetry or CDN. The `HttpOnly; SameSite=Strict` cookie carries a session value that becomes invalid when the server stops; the persistent token (`login-token` in the configuration folder) is used only in the login URL. Do not share that URL. The `token` file and the 30-day cookie left by 0.2.0 are removed on first start, so the old token no longer works. `--reuse` finds the running interface through a `running/<port>.json` lock file in the configuration folder.
 

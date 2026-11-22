@@ -1,5 +1,6 @@
 {
   "generation": 1,
+  "since": null,
   "greeting": {
     "period": "day",
     "display_name": "Deniz"

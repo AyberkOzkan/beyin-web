@@ -28,3 +28,31 @@ export function weeklyBars(days, maximumHeight = 100) {
 export function changeKey(count) {
   return count > 0 ? "home.change" : "home.noChange";
 }
+
+export function sinceSummary(data, t) {
+  if (!data) return "";
+  const receipts = data.receipts.total;
+  const changed = data.changed.total;
+  if (!receipts && !changed) return t("home.since.empty");
+  const incoming = receipts ? t("home.since.receiptsSummary", { count: receipts }) : "";
+  const notes = changed ? t("home.since.changedSummary", { count: changed }) : "";
+  const changes = incoming && notes ? t("home.since.join", { receipts: incoming, changed: notes }) : incoming || notes;
+  return t(data.clamped ? "home.since.clampedSummary" : "home.since.summary", { changes });
+}
+
+const SINCE_KEY = "beyin-web.home.since";
+const LAST_VISIT_KEY = "beyin-web.home.lastVisit";
+
+export function visitWindow(local, session, now) {
+  try {
+    const stored = session.getItem(SINCE_KEY);
+    if (stored !== null) return { since: stored === "none" ? null : stored };
+    const previous = local.getItem(LAST_VISIT_KEY);
+    session.setItem(SINCE_KEY, previous || "none");
+    return { since: previous || null };
+  } catch { return { since: null }; }
+}
+
+export function markVisit(local, now) {
+  try { local.setItem(LAST_VISIT_KEY, now.toISOString()); } catch { /* storage may be unavailable */ }
+}

@@ -6,6 +6,7 @@ import os
 import shutil
 import tempfile
 import threading
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -15,7 +16,7 @@ from beyin_web.http.server import create_server
 from beyin_web.runtime.beyin_cli import BeyinRuntime
 from beyin_web.vault.scan import MarkdownSource
 from scripts.update_golden import NOW, TZ
-from tests.e2e.support import BrowserTestCase
+from tests.e2e.support import BrowserTestCase, PageTestCase
 from tests.support import FIXTURES, make_vault
 
 
@@ -203,3 +204,211 @@ class HomeTests(BrowserTestCase):
             "return document.querySelector('#main h1')?.textContent") == self.messages["page.knowledge.title"])
         self.driver.execute_script("document.dispatchEvent(new CustomEvent('beyin:changed'))")
         self.assertEqual(self.driver.find_elements("css selector", ".home-page"), [])
+
+
+class HomeSinceTests(PageTestCase):
+    beyin = False
+    display_name = "Deniz"
+
+    def filled(self) -> None:
+        self.wait_for('.home-page[aria-busy="false"] #home-counts .home-counter')
+
+    def expand_since(self) -> None:
+        toggle = self.wait_for(".home-since-toggle")
+        self.assertEqual(toggle.get_attribute("aria-expanded"), "false")
+        self.assertEqual(toggle.text, self.messages["home.since.show"])
+        toggle.click()
+        self.assertEqual(toggle.get_attribute("aria-expanded"), "true")
+        self.assertEqual(toggle.text, self.messages["home.since.hide"])
+        self.wait_for(".home-since-columns")
+
+    def open_since(self, at: str) -> None:
+        # Set the previous visit while Home's departure listeners are not installed.
+        self.open("#/bilgi")
+        self.driver.execute_script("""
+            localStorage.setItem('beyin-web.home.lastVisit', arguments[0]);
+            sessionStorage.removeItem('beyin-web.home.since');
+        """, at)
+        self.open()
+        self.filled()
+
+    def test_first_visit_has_no_since_line(self) -> None:
+        self.open()
+        self.filled()
+        self.assertEqual(self.driver.execute_script("return document.querySelector('.home-page .card').id"), "home-counts")
+        self.assertEqual(self.all(".home-since, .home-since-columns, #home-since"), [])
+        self.assertEqual(self.driver.execute_script("return sessionStorage.getItem('beyin-web.home.since')"), "none")
+        self.assertTrue(self.driver.execute_script("return Number.isFinite(Date.parse(localStorage.getItem('beyin-web.home.lastVisit')))"))
+        self.assert_clean_text()
+        self.assert_no_overflow((1024, 1280, 1672))
+
+    def test_previous_visit_populates_lists_and_keeps_same_session_window(self) -> None:
+        at = (NOW - timedelta(days=2)).isoformat()
+        self.open_since(at)
+        self.assertEqual(self.text(".home-since > span"), "Son bakıştan beri: 1 iş geldi, 2 not değişti")
+        self.assertTrue(self.all(".home-welcome p.home-since"))
+        self.assertFalse(self.all(".home-since-columns")[0].is_displayed())
+        self.expand_since()
+        self.assertEqual(len(self.all(".home-since-receipts .home-row")), 1)
+        self.assertEqual(len(self.all(".home-since-changed .home-row")), 2)
+        self.assertIn(self.golden("home")["recent"][0]["title"], self.text(".home-since-changed"))
+        self.assertTrue(self.wait_for(".home-since-receipts .home-row").get_attribute("href").endswith("#/gunlukler/2026-01-12"))
+        self.assertTrue(self.wait_for(".home-since-changed .home-row").get_attribute("href").endswith(
+            "#/not/" + self.golden("home")["recent"][0]["rid"]))
+        self.assertTrue(self.all(".home-since-changed .badge"))
+        self.assertIn("1", self.text(".home-since-receipts .home-since-total"))
+        self.assertIn("2", self.text(".home-since-changed .home-since-total"))
+        self.driver.execute_script("location.hash = '/bilgi'")
+        self.wait_for(".knowledge-page")
+        self.driver.execute_script("location.hash = '/'")
+        self.filled()
+        self.assertEqual(len(self.all(".home-since-changed .home-row")), 2)
+        self.assertEqual(self.wait_for(".home-since-toggle").get_attribute("aria-expanded"), "false")
+        self.assertEqual(self.driver.execute_script("return sessionStorage.getItem('beyin-web.home.since')"), at)
+        self.assert_clean_text()
+        self.expand_since()
+        self.driver.set_window_size(1024, 941)
+        self.assertEqual(self.driver.execute_script(
+            "return getComputedStyle(document.querySelector('.home-since-columns')).gridTemplateColumns.split(' ').length"), 1)
+        self.assert_no_overflow((1024, 1280, 1672))
+
+    def test_changed_event_refreshes_lists_and_preserves_expansion_and_since(self) -> None:
+        at = (NOW - timedelta(days=2)).isoformat()
+        self.open_since(at)
+        self.expand_since()
+        note = self.vault / "notes/since-refresh.md"
+        note.write_text("# Since refresh\n", encoding="utf-8")
+        os.utime(note, (NOW.timestamp(), NOW.timestamp()))
+        receipt = self.vault / "receipts/since-refresh.md"
+        receipt.write_text(f'---\nkind: receipt\ncreated_at: "{NOW.isoformat()}"\n---\nFresh work. More detail.\n', encoding="utf-8")
+        self.driver.execute_script("document.dispatchEvent(new CustomEvent('beyin:changed'))")
+        self.wait_until(lambda driver: "Since refresh" in driver.find_element("css selector", ".home-since-changed").text)
+        self.wait_until(lambda driver: "Fresh work." in driver.find_element("css selector", ".home-since-receipts").text)
+        self.assertNotIn("More detail.", self.text(".home-since-receipts"))
+        self.assertEqual(len(self.all(".home-since-receipts .home-row")), 2)
+        self.assertEqual(len(self.all(".home-since-changed .home-row")), 3)
+        self.assertEqual(self.driver.execute_script("return sessionStorage.getItem('beyin-web.home.since')"), at)
+        self.assertEqual(self.wait_for(".home-since-toggle").get_attribute("aria-expanded"), "true")
+        self.wait_for(".home-since-toggle").click()
+        self.assertEqual(self.wait_for(".home-since-toggle").get_attribute("aria-expanded"), "false")
+        self.assertFalse(self.all(".home-since-columns")[0].is_displayed())
+        note.write_text("# Another since refresh\n", encoding="utf-8")
+        os.utime(note, (NOW.timestamp(), NOW.timestamp()))
+        self.driver.execute_script("document.dispatchEvent(new CustomEvent('beyin:changed'))")
+        self.wait_until(lambda driver: "Another since refresh" in driver.find_element("css selector", ".home-since-changed").get_attribute("textContent"))
+        self.assertEqual(self.wait_for(".home-since-toggle").get_attribute("aria-expanded"), "false")
+        self.assertFalse(self.all(".home-since-columns")[0].is_displayed())
+
+    def test_clamped_and_empty_windows(self) -> None:
+        self.open_since((NOW - timedelta(days=90)).isoformat())
+        self.assertTrue(self.text(".home-since > span").startswith("Son 30 günde: "))
+        self.expand_since()
+        self.assertTrue(self.all(".home-since-receipts .home-row"))
+        self.open_since((NOW + timedelta(days=1)).isoformat())
+        self.assertEqual(self.text(".home-since"), self.messages["home.since.empty"])
+        self.assertEqual(self.all(".home-since button, .home-since .icon, .home-since-columns"), [])
+
+    def test_summary_omits_zero_parts(self) -> None:
+        receipt = self.vault / "receipts/since-only.md"
+        timestamp = NOW - timedelta(seconds=30)
+        receipt.write_text(f'---\nkind: receipt\ncreated_at: "{timestamp.isoformat()}"\n---\nIncoming work.\n', encoding="utf-8")
+        self.open_since((NOW - timedelta(minutes=1)).isoformat())
+        self.assertEqual(self.text(".home-since > span"), "Son bakıştan beri: 1 iş geldi")
+        note = self.vault / "notes/since-only.md"
+        note.write_text("# Only a note\n", encoding="utf-8")
+        os.utime(note, (NOW.timestamp(), NOW.timestamp()))
+        self.open_since((NOW - timedelta(seconds=20)).isoformat())
+        self.assertEqual(self.text(".home-since > span"), "Son bakıştan beri: 1 not değişti")
+
+    def test_collapsed_summary_keeps_page_on_one_screen(self) -> None:
+        self.open()
+        self.filled()
+        self.wait_until(lambda driver: driver.execute_script("return document.fonts.status") == "loaded")
+        before = self.driver.execute_script("""
+            return ['.home-welcome', '.home-welcome-aside', '.home-welcome .illustration', '.home-welcome blockquote'].map(selector => {
+                const bounds = document.querySelector(selector)?.getBoundingClientRect();
+                return bounds ? [bounds.x, bounds.y, bounds.height] : null;
+            });
+        """)
+        self.driver.execute_script("""
+            sessionStorage.setItem('beyin-web.home.since', arguments[0]);
+            location.hash = '/bilgi';
+        """, (NOW - timedelta(days=2)).isoformat())
+        self.wait_for(".knowledge-page")
+        self.driver.execute_script("location.hash = '/'")
+        self.filled()
+        after = self.driver.execute_script("""
+            return ['.home-welcome', '.home-welcome-aside', '.home-welcome .illustration', '.home-welcome blockquote'].map(selector => {
+                const bounds = document.querySelector(selector)?.getBoundingClientRect();
+                return bounds ? [bounds.x, bounds.y, bounds.height] : null;
+            });
+        """)
+        self.assertLessEqual(after[0][2] - before[0][2], 28)
+        self.assertEqual(after[1:], before[1:])
+        for width in (1440, 1672):
+            self.driver.set_window_size(width, 941)
+            self.assertEqual(self.wait_for(".home-since-toggle").get_attribute("aria-expanded"), "false")
+            self.assertFalse(self.all(".home-since-columns")[0].is_displayed())
+            self.assertLessEqual(self.wait_for(".home-since").rect["height"], 28)
+            bottom = self.driver.execute_script(
+                "return document.querySelector('.home-page').getBoundingClientRect().bottom + scrollY"
+                " + parseFloat(getComputedStyle(document.getElementById('main')).paddingBottom)")
+            self.assertLessEqual(bottom, 941, f"page does not fit at {width}px")
+        self.assert_no_overflow((1024, 1440, 1672))
+
+    def test_each_column_limits_rows_and_shows_remaining_total(self) -> None:
+        at = NOW - timedelta(minutes=15)
+        for index in range(12):
+            note = self.vault / f"notes/since-{index}.md"
+            note.write_text(f"# Since change {index}\n", encoding="utf-8")
+            os.utime(note, (NOW.timestamp(), NOW.timestamp()))
+            receipt = self.vault / f"receipts/since-{index}.md"
+            receipt.write_text(f'---\nkind: receipt\ncreated_at: "{NOW.isoformat()}"\n---\nWork {index}.\n', encoding="utf-8")
+        self.open_since(at.isoformat())
+        self.expand_since()
+        for key in ("receipts", "changed"):
+            self.assertEqual(len(self.all(f".home-since-{key} .home-row")), 10)
+            self.assertEqual(self.text(f".home-since-{key} .home-since-total"),
+                             self.messages["home.since.total"].replace("{count}", "12"))
+            self.assertEqual(self.text(f".home-since-{key} .home-since-more"),
+                             self.messages["home.since.more"].replace("{count}", "2"))
+        self.assert_no_overflow((1024, 1280, 1672))
+
+    def test_departure_marks_visit_and_destroy_removes_listeners(self) -> None:
+        self.open()
+        self.filled()
+        for event in ("pagehide", "visibilitychange"):
+            marked = self.driver.execute_script("""
+                localStorage.setItem('beyin-web.home.lastVisit', 'sentinel');
+                if (arguments[0] === 'pagehide') window.dispatchEvent(new Event('pagehide'));
+                else {
+                    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+                    document.dispatchEvent(new Event('visibilitychange'));
+                    delete document.hidden;
+                }
+                return localStorage.getItem('beyin-web.home.lastVisit');
+            """, event)
+            self.assertNotEqual(marked, "sentinel")
+        self.driver.execute_script("location.hash = '/bilgi'")
+        self.wait_for(".knowledge-page")
+        value = self.driver.execute_script("""
+            localStorage.setItem('beyin-web.home.lastVisit', 'sentinel');
+            window.dispatchEvent(new Event('pagehide'));
+            Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+            document.dispatchEvent(new Event('visibilitychange'));
+            delete document.hidden;
+            return localStorage.getItem('beyin-web.home.lastVisit');
+        """)
+        self.assertEqual(value, "sentinel")
+
+    def test_blocked_storage_still_renders_home(self) -> None:
+        self.open("#/bilgi")
+        self.driver.execute_script("""
+            for (const key of ['localStorage', 'sessionStorage']) {
+                Object.defineProperty(window, key, { configurable: true, get() { throw new Error('blocked storage'); } });
+            }
+            location.hash = '/';
+        """)
+        self.filled()
+        self.assertEqual(self.all(".home-since, .home-since-columns"), [])
+        self.assertTrue(self.all("#home-counts .home-counter"))

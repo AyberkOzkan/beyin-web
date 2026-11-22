@@ -1,9 +1,9 @@
 import { get } from "../api.js";
 import { el, icon } from "../dom.js";
 import { t, messageList, formatDate, formatTime, relativeTime } from "../i18n.js";
-import { errorState, skeleton, statusDot, illustrationSlot } from "../components/index.js";
+import { badge, errorState, skeleton, statusDot, illustrationSlot } from "../components/index.js";
 import { preserveFocus } from "../accessibility.js";
-import { greetingKey, firstSentence, dailyQuote, weeklyBars, changeKey } from "./home-model.js";
+import { greetingKey, firstSentence, dailyQuote, weeklyBars, changeKey, sinceSummary, visitWindow, markVisit } from "./home-model.js";
 
 const definitions = [
   ["counts", "layers"], ["last_session", "history"], ["recent", "file-text", "#/bilgi"],
@@ -11,6 +11,10 @@ const definitions = [
   ["week", "activity"], ["tasks", "list-todo"], ["upcoming", "calendar-days"],
 ];
 let active;
+
+function recordVisit() {
+  try { markVisit(window.localStorage, new Date()); } catch { /* access itself may be blocked */ }
+}
 
 function heading(key, name, href) {
   return el("div", { class: "card-title" }, icon(name), el("h2", { id: `home-title-${key}` }, t(`home.${key}.title`)),
@@ -42,10 +46,10 @@ function row(href, title, description = "", leading = "file-text", trailing = nu
 
 function greeting(data) {
   const name = data.display_name?.trim() || "";
-  return [el("div", { class: "home-welcome-copy" },
+  return [el("div", { class: "home-welcome-main" }, el("div", { class: "home-welcome-copy" },
     el("h1", {}, t(greetingKey(data.period, name), { name })), el("p", {}, t("home.subtitle"))),
   el("div", { class: "home-welcome-aside" }, illustrationSlot("hero-palace"),
-    el("blockquote", {}, dailyQuote(messageList("home.quotes"))))];
+    el("blockquote", {}, dailyQuote(messageList("home.quotes")))))];
 }
 
 function counts(data) {
@@ -69,6 +73,47 @@ function lastSession(data) {
 function recent(data) {
   return data.length ? data.map(record => row(`#/not/${encodeURIComponent(record.rid)}`, record.title, "", "file-text",
     el("time", { datetime: record.mtime, class: "home-relative muted" }, relativeTime(record.mtime)))) : [empty("recent")];
+}
+
+function sinceColumns(data) {
+  const columns = ["receipts", "changed"].map(key => {
+    const group = data[key];
+    const items = group.items.map(item => key === "receipts" ?
+      row(`#/gunlukler/${item.time.slice(0, 10)}`, firstSentence(item.summary), "", "scroll-text",
+        el("time", { datetime: item.time, class: "muted" }, formatTime(item.time))) :
+      row(`#/not/${encodeURIComponent(item.rid)}`, item.title,
+        badge(item.kind === "fact" ? "knowledge" : item.kind), "file-text",
+        el("time", { datetime: item.mtime, class: "home-relative muted" }, relativeTime(item.mtime))));
+    return el("section", { class: `home-since-column home-since-${key}`, "aria-labelledby": `home-since-${key}-title` },
+      el("div", { class: "home-since-heading" }, el("h3", { id: `home-since-${key}-title` }, t(`home.since.${key}`)),
+        el("span", { class: "muted home-since-total" }, t("home.since.total", { count: group.total }))),
+      items.length ? items : el("p", { class: "home-empty muted" }, t(`home.since.${key}.empty`)),
+      group.total > items.length && el("p", { class: "home-since-more muted" }, t("home.since.more", { count: group.total - items.length })));
+  });
+  return el("div", { class: "home-since-columns", id: "home-since-details", role: "region",
+    "aria-label": t("home.since.title") }, columns);
+}
+
+function updateSince(state, data) {
+  state.welcome.querySelector(".home-since")?.remove();
+  state.welcome.querySelector(".home-since-columns")?.remove();
+  if (state.since === null || !data) return;
+  const changed = data.receipts.total > 0 || data.changed.total > 0;
+  const line = el("p", { class: "home-since muted" }, changed && icon("history"),
+    el("span", {}, sinceSummary(data, t)));
+  state.welcome.append(line);
+  if (!changed) return;
+  const columns = sinceColumns(data);
+  columns.hidden = !state.sinceExpanded;
+  const toggle = el("button", { type: "button", class: "home-since-toggle", "aria-controls": columns.id,
+    "aria-expanded": String(state.sinceExpanded), onclick: () => {
+      state.sinceExpanded = !state.sinceExpanded;
+      columns.hidden = !state.sinceExpanded;
+      toggle.setAttribute("aria-expanded", String(state.sinceExpanded));
+      toggle.textContent = t(state.sinceExpanded ? "home.since.hide" : "home.since.show");
+    } }, t(state.sinceExpanded ? "home.since.hide" : "home.since.show"));
+  line.append(toggle);
+  state.welcome.append(columns);
 }
 
 function projects(data) {
@@ -126,9 +171,15 @@ function update(state, data) {
   const scroll = [window.scrollX, window.scrollY];
   const today = new Date();
   const greetingSignature = JSON.stringify([data.greeting, today.getFullYear(), today.getMonth(), today.getDate()]);
-  if (state.signatures.get("greeting") !== greetingSignature) {
+  const greetingChanged = state.signatures.get("greeting") !== greetingSignature;
+  if (greetingChanged) {
     state.welcome.replaceChildren(...greeting(data.greeting));
     state.signatures.set("greeting", greetingSignature);
+  }
+  const sinceSignature = JSON.stringify(data.since);
+  if (greetingChanged || state.signatures.get("since") !== sinceSignature) {
+    updateSince(state, data.since);
+    state.signatures.set("since", sinceSignature);
   }
   for (const [key, name, href] of definitions) {
     const signature = JSON.stringify(data[key]);
@@ -159,6 +210,7 @@ function update(state, data) {
   state.feedback.replaceChildren();
   state.root.setAttribute("aria-busy", "false");
   window.scrollTo(...scroll);
+  recordVisit();
 }
 
 async function load(state) {
@@ -166,7 +218,7 @@ async function load(state) {
   state.pending = true;
   state.root.setAttribute("aria-busy", "true");
   try {
-    const data = await get("/api/v1/home");
+    const data = await get("/api/v1/home", { since: state.since });
     if (active === state) update(state, data);
   } catch (error) {
     if (active === state && error.code !== "unauthorized") {
@@ -189,8 +241,12 @@ export function render(root) {
   destroy();
   const state = { root: el("div", { class: "home-page", "aria-busy": "true" }),
     welcome: el("header", { class: "home-welcome", id: "home-greeting" }, skeleton(2)),
-    feedback: el("div", { class: "home-feedback" }), cards: new Map(), signatures: new Map(), pending: false, reload: false };
+    feedback: el("div", { class: "home-feedback" }), cards: new Map(), signatures: new Map(),
+    sinceExpanded: false, pending: false, reload: false };
   active = state;
+  state.since = null;
+  try { state.since = visitWindow(window.localStorage, window.sessionStorage, new Date()).since; } catch { /* storage is optional */ }
+  recordVisit();
   const summary = el("div", { class: "home-summary" });
   const middle = el("div", { class: "home-middle" });
   state.bottom = el("div", { class: "home-bottom" });
@@ -205,11 +261,18 @@ export function render(root) {
   root.replaceChildren(state.root);
   state.changed = () => void load(state);
   document.addEventListener("beyin:changed", state.changed);
+  state.hidden = () => { if (document.hidden) recordVisit(); };
+  window.addEventListener("pagehide", recordVisit);
+  document.addEventListener("visibilitychange", state.hidden);
   void load(state);
 }
 
 export function destroy() {
   active?.cancelFocus?.();
-  if (active) document.removeEventListener("beyin:changed", active.changed);
+  if (active) {
+    document.removeEventListener("beyin:changed", active.changed);
+    document.removeEventListener("visibilitychange", active.hidden);
+    window.removeEventListener("pagehide", recordVisit);
+  }
   active = null;
 }

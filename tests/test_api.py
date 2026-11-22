@@ -58,6 +58,119 @@ class APITests(unittest.TestCase):
             self.assertNotIn("GIZLI-SIZINTI-ISARETI", json.dumps(self.payload("/records/" + rid)))
         self.assertNotIn("GIZLI-SIZINTI-ISARETI", json.dumps(self.payload("/graph?receipts=1&unresolved=1")))
 
+    def home_since(self, at: datetime) -> dict[str, object]:
+        return self.payload("/home?since=" + quote(at.isoformat()))["since"]
+
+    def since_file(self, path: str, content: str, at: datetime) -> str:
+        target = self.vault / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        os.utime(target, (at.timestamp(), at.timestamp()))
+        return make_rid(path)
+
+    def since_receipt(self, name: str, at: datetime) -> str:
+        return self.since_file(f"receipts/since-{name}.md",
+                               f'---\nkind: receipt\ncreated_at: "{at.isoformat()}"\n'
+                               'refs: ["notes/atlas.md"]\n---\nIncoming work. Next sentence.\n',
+                               NOW - timedelta(days=40))
+
+    def test_home_since_filters_creation_and_modification_times(self) -> None:
+        self.assertIsNone(self.payload("/home")["since"])
+        at = NOW - timedelta(minutes=15)
+        receipt = self.since_receipt("new", at + timedelta(minutes=1))
+        self.since_receipt("equal", at)
+        self.since_receipt("old", at - timedelta(seconds=1))
+        note = self.vault / "notes/atlas.md"
+        note_rid = self.since_file("notes/atlas.md", note.read_text(encoding="utf-8") + "\nUpdated.\n",
+                                   at + timedelta(minutes=2))
+        self.since_file("notes/since-equal.md", "# At the boundary\n", at)
+        self.since_file("notes/since-old.md", "# Older\n", at - timedelta(seconds=1))
+        for name, header in (("habit", "kind: habit"), ("index", "generated: true"),
+                             ("rejected", "kind: inference\nvalidity: rejected"), ("private", "visibility: private")):
+            self.since_file(f"notes/since-{name}.md", f"---\n{header}\n---\n# Excluded\n", NOW)
+        companion = self.vault / "🔮 850-Companion/Core.md"
+        os.utime(companion, (NOW.timestamp(), NOW.timestamp()))
+        window = self.home_since(at)
+        self.assertEqual(window["at"], at.isoformat())
+        self.assertFalse(window["clamped"])
+        self.assertEqual(window["receipts"]["total"], 1)
+        self.assertEqual([item["rid"] for item in window["receipts"]["items"]], [receipt])
+        self.assertEqual(window["changed"]["total"], 1)
+        self.assertEqual([item["rid"] for item in window["changed"]["items"]], [note_rid])
+        project_receipt = self.payload("/projects/atlas")["receipts"][0]
+        self.assertEqual(window["receipts"]["items"][0], project_receipt)
+        summary = {key: self.payload("/records/" + note_rid)[key] for key in window["changed"]["items"][0]}
+        self.assertEqual(window["changed"]["items"][0], summary)
+
+    def test_home_since_totals_sorting_and_ten_item_limit(self) -> None:
+        at = NOW - timedelta(minutes=15)
+        notes, receipts = [], []
+        for index in range(12):
+            timestamp = at + timedelta(seconds=index + 1)
+            notes.append(self.since_file(f"notes/since-{index:02}.md", f"# Change {index}\n", timestamp))
+            receipts.append(self.since_receipt(str(index), timestamp))
+        window = self.home_since(at)
+        for key, rids in (("receipts", receipts), ("changed", notes)):
+            self.assertEqual(window[key]["total"], 12)
+            self.assertEqual([item["rid"] for item in window[key]["items"]], list(reversed(rids))[:10])
+
+    def test_home_since_clamps_to_thirty_days(self) -> None:
+        cutoff = NOW - timedelta(days=30)
+        old = self.since_file("notes/since-old.md", "# Too old\n", cutoff - timedelta(seconds=1))
+        equal = self.since_file("notes/since-equal.md", "# At cutoff\n", cutoff)
+        new = self.since_file("notes/since-new.md", "# Within window\n", cutoff + timedelta(seconds=1))
+        self.since_receipt("old", cutoff - timedelta(seconds=1))
+        self.since_receipt("equal", cutoff)
+        fresh = self.since_receipt("new", cutoff + timedelta(seconds=1))
+        clamped = self.home_since(NOW - timedelta(days=90))
+        exact = self.home_since(cutoff)
+        self.assertTrue(clamped["clamped"])
+        self.assertFalse(exact["clamped"])
+        self.assertEqual(clamped, {**exact, "clamped": True})
+        self.assertEqual(clamped["at"], cutoff.isoformat())
+        # More than ten fixture notes are in range: totals still expose an incorrect boundary filter.
+        snapshot = self.server.source.snapshot()
+        expected = [record for record in snapshot.records.values()
+                    if api.classify(record) not in {"index", "rejected", "memory", "receipt"}
+                    and record.kind != "habit" and record.rid not in {old, equal}]
+        self.assertIn(new, [record.rid for record in expected])
+        self.assertEqual(clamped["changed"]["total"], len(expected))
+        self.assertEqual(clamped["receipts"]["total"], 7)
+        self.assertIn(fresh, [item["rid"] for item in clamped["receipts"]["items"]])
+
+    def test_home_since_future_window_is_empty(self) -> None:
+        at = NOW + timedelta(days=1)
+        self.since_file("notes/since-future.md", "# Future mtime\n", at + timedelta(hours=1))
+        self.since_receipt("future", at + timedelta(hours=1))
+        window = self.home_since(at)
+        self.assertEqual(window, {"at": at.isoformat(), "clamped": False,
+                                  "receipts": {"total": 0, "items": []}, "changed": {"total": 0, "items": []}})
+
+    def test_home_since_validates_timezone_and_parameters(self) -> None:
+        for raw in ("", "garbage", "2026-01-12", "2026-01-12T12:00:00", "2026-13-12T12:00:00Z",
+                    "2026-01-12T12:00:00+25:00"):
+            with self.subTest(since=raw):
+                error = self.payload("/home?since=" + quote(raw), 400)["error"]
+                self.assertEqual(error, {"code": "bad_request", "message": "invalid_parameter: since"})
+        self.assertEqual(self.payload("/home?since=2026-01-12T12:00:00Z")["since"]["at"], "2026-01-12T12:00:00+00:00")
+        for query in ("other=1", "since=2026-01-12T12:00:00Z&since=2026-01-12T12:00:00Z"):
+            self.assertEqual(self.payload("/home?" + query, 400)["error"]["code"], "bad_request")
+
+    def test_home_since_etags_include_the_window(self) -> None:
+        first = "/home?since=" + quote((NOW - timedelta(days=1)).isoformat())
+        second = "/home?since=" + quote((NOW - timedelta(days=2)).isoformat())
+        _, headers, first_body = request(self.server, first)
+        status, same_headers, body = request(self.server, first, headers["ETag"])
+        self.assertEqual((status, body), (304, b""))
+        self.assertEqual(same_headers["ETag"], headers["ETag"])
+        status, other_headers, other_body = request(self.server, second, headers["ETag"])
+        self.assertEqual(status, 200)
+        self.assertNotEqual(other_headers["ETag"], headers["ETag"])
+        self.assertNotEqual(json.loads(first_body)["since"]["at"], json.loads(other_body)["since"]["at"])
+        status, absent_headers, _ = request(self.server, "/home", headers["ETag"])
+        self.assertEqual(status, 200)
+        self.assertNotEqual(absent_headers["ETag"], headers["ETag"])
+
     def test_record_obsidian_uri_uses_server_vault_and_encodes_paths(self) -> None:
         for path in ("notes/atlas.md", "notes/Çınar Projesi.md"):
             with self.subTest(path=path):
