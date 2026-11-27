@@ -2,6 +2,7 @@
 
 ## Yayımlanmamış
 
+- Bir yedek salt okunur açılabiliyor: ZIP özetiyle doğrulanıyor, güvenle çıkarılıyor ve ayrı bir beyin-web sunucusunda Beyin'siz, yazmasız gösteriliyor (`POST /api/v1/backups/<id>/open`); boşta 30 dakikada kendisi kapanıyor.
 - Sağlamlık düzeltmeleri: `--reuse` salt okunur ve yazılabilir sunucuyu karıştırmıyor; hedef güncellemesi dosya izinlerini koruyor; sunucu yeniden başlayınca eski önbellek etiketi kullanılmıyor; hafıza klasörü mutlak yol olarak gelince de tanınıyor; sayfa gece yarısı ve gün dönümünde yenileniyor; eşzamanlı ilk başlatmada belirteç boş kalmıyor; Windows başlatıcısı Python 3.11'den eskisini seçmiyor.
 - Gizlilik denetimi tırnaklı anahtarlar, kapanmamış ön bilgi, eşdeğer receipt yolları ve sağlık yanıtındaki hafıza dosyaları için sıkılaştırıldı; geçersiz tarihli oturum kartları artık günlükleri bozmuyor.
 - Ctrl+K (Mac’te Meta+K) ile sayfa, proje ve kayıtlara hızlı geçiş eklendi; üst çubuk aramasının kısayolu `/` oldu.
