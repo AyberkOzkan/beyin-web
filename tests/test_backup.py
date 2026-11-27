@@ -1,11 +1,20 @@
 from __future__ import annotations
 
+import errno
 import hashlib
 import http.client
+import http.cookiejar
 import json
+import os
+import stat
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
 import zipfile
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
@@ -13,8 +22,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from beyin_web import __version__
-from beyin_web.__main__ import main, parse_args
-from beyin_web.backup import MANIFEST, create_backup, default_backup_dir, list_backups
+from beyin_web.__main__ import bind_server, main, parse_args
+from beyin_web.backup import (
+    EXTRACTED_MARKER, MANIFEST, create_backup, default_backup_dir, extract_backup,
+    extracted_dir, list_backups, open_backup, verify_backup,
+)
 from beyin_web.config import Settings, load_settings
 from beyin_web.http.server import BeyinHTTPServer
 from beyin_web.runtime.beyin_cli import BeyinRuntime
@@ -185,6 +197,229 @@ class BackupCase(unittest.TestCase):
         self.assertEqual(load_settings(self.vault, directory, token_enabled=False, backup_dir=override).backup_dir,
                          override)
 
+    def test_verify_backup(self) -> None:
+        info = self.create()
+        archive = self.target / info.file
+        checksum = archive.with_name(info.file + ".sha256")
+        self.assertTrue(verify_backup(archive))
+        checksum.unlink()
+        self.assertFalse(verify_backup(archive))
+        checksum.write_text(f"{'0' * 64}  {info.file}\n", encoding="utf-8")
+        self.assertFalse(verify_backup(archive))
+
+    def test_extract_and_reuse_and_replace(self) -> None:
+        info = self.create()
+        archive = self.target / info.file
+        destination = self.root / "extracted"
+        self.assertEqual(extract_backup(archive, destination), destination)
+        marker = destination / EXTRACTED_MARKER
+        self.assertEqual(marker.read_text(encoding="utf-8"), hashlib.sha256(archive.read_bytes()).hexdigest())
+        note = next(destination.rglob("*.md"))
+        relative = note.relative_to(destination)
+        stamp = 1_600_000_000_000_000_000
+        os.utime(note, ns=(stamp, stamp))
+        before = note.stat().st_mtime_ns
+        extract_backup(archive, destination)
+        self.assertEqual(note.stat().st_mtime_ns, before)
+        marker.write_text("different digest", encoding="utf-8")
+        (destination / "stale.txt").write_text("stale", encoding="utf-8")
+        extract_backup(archive, destination)
+        self.assertFalse((destination / "stale.txt").exists())
+        self.assertTrue((destination / relative).is_file())
+        self.assertEqual(marker.read_text(encoding="utf-8"), hashlib.sha256(archive.read_bytes()).hexdigest())
+
+    def test_extract_cleans_partial_and_normalises_separators(self) -> None:
+        archive = self.root / "example.zip"
+        with zipfile.ZipFile(archive, "w") as output:
+            output.writestr("notes/", "")
+            output.writestr("notes\\example.md", "# Example\n")
+        destination = self.root / "extracted"
+        partial = self.root / "extracted.partial"
+        partial.mkdir()
+        (partial / "stale.txt").write_text("stale", encoding="utf-8")
+        extract_backup(archive, destination)
+        self.assertFalse(partial.exists())
+        self.assertFalse((destination / "stale.txt").exists())
+        self.assertEqual((destination / "notes" / "example.md").read_text(encoding="utf-8"), "# Example\n")
+        partial.mkdir()
+        (partial / "stale.txt").write_text("stale", encoding="utf-8")
+        extract_backup(archive, destination)
+        self.assertFalse(partial.exists())
+
+    def test_extract_rejects_unsafe_entries_before_writing(self) -> None:
+        link = zipfile.ZipInfo("link")
+        link.create_system = 3
+        link.external_attr = (stat.S_IFLNK | 0o777) << 16
+        for name in ("../x", "/etc/x", "C:/x", "a\\..\\b", "a//b", "/", "//server/x", ".. /x", link):
+            with self.subTest(name=name):
+                archive = self.root / "unsafe.zip"
+                with zipfile.ZipFile(archive, "w") as output:
+                    output.writestr("safe.md", "must not be extracted")
+                    output.writestr(name, "target")
+                destination = self.root / "extracted"
+                with self.assertRaisesRegex(ValueError, "^unsafe_entry$"):
+                    extract_backup(archive, destination)
+                self.assertFalse(destination.exists())
+                self.assertFalse(destination.with_name("extracted.partial").exists())
+
+    def test_extract_rejects_too_many_entries(self) -> None:
+        archive = self.root / "many.zip"
+        with zipfile.ZipFile(archive, "w") as output:
+            for index in range(50_001):
+                output.writestr(str(index), b"")
+        with self.assertRaisesRegex(ValueError, "^too_large$"):
+            extract_backup(archive, self.root / "extracted")
+
+    def test_extract_rejects_declared_size_over_two_gib(self) -> None:
+        archive = self.root / "large.zip"
+        with zipfile.ZipFile(archive, "w"):
+            pass
+        entry = zipfile.ZipInfo("large")
+        entry.file_size = 2 * 1024 * 1024 * 1024 + 1
+        with patch.object(zipfile.ZipFile, "infolist", return_value=[entry]), \
+                self.assertRaisesRegex(ValueError, "^too_large$"):
+            extract_backup(archive, self.root / "extracted")
+
+    def test_backup_view_requires_directory_and_forces_safe_flags(self) -> None:
+        for language in ("tr", "en"):
+            with self.subTest(language=language), self.assertRaises(SystemExit) as error:
+                parse_args(["--backup-view", "Example", "--lang", language])
+            self.assertEqual(error.exception.code, 2)
+        args = parse_args(["--backup-view", "Example", "--backup-dir", str(self.target)])
+        self.assertTrue(args.read_only)
+        self.assertTrue(args.no_beyin)
+        self.assertEqual(args.port, 7374)
+
+    def test_backup_view_binding_starts_at_7374(self) -> None:
+        attempted: list[int] = []
+        expected = object()
+
+        def create(settings: Settings, source: object, runtime: object):
+            attempted.append(settings.port)
+            if settings.port == 7374:
+                raise OSError(errno.EADDRINUSE, "occupied")
+            return expected
+
+        settings = Settings(vault=self.vault, port=8100, backup_view={"label": "Example"})
+        with patch("beyin_web.__main__.create_server", side_effect=create):
+            self.assertIs(bind_server(settings, None, None), expected)
+        self.assertEqual(attempted, [7374, 7375])
+
+    def test_open_missing_unverified_and_timeout(self) -> None:
+        settings = Settings(vault=self.vault, config_dir=self.root / "config", backup_dir=self.target)
+        with self.assertRaises(LookupError):
+            open_backup(settings, "0" * 12)
+        info = self.create()
+        checksum = self.target / (info.file + ".sha256")
+        checksum.unlink()
+        with self.assertRaisesRegex(ValueError, "^unverified$"), patch("beyin_web.backup.subprocess.Popen") as spawn:
+            open_backup(settings, info.id)
+        spawn.assert_not_called()
+        archive = self.target / info.file
+        checksum.write_text(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {info.file}\n", encoding="utf-8")
+        with patch("beyin_web.backup.extracted_dir", return_value=self.root / "extracted"), \
+                patch("beyin_web.backup.running.find_running", return_value=None), \
+                patch("beyin_web.backup.subprocess.Popen"), \
+                patch("beyin_web.backup.time.monotonic", side_effect=[0, 16]), \
+                self.assertRaises(TimeoutError):
+            open_backup(settings, info.id)
+
+    def test_open_address_is_loopback_and_token_is_encoded(self) -> None:
+        info = self.create()
+        settings = Settings(vault=self.vault, config_dir=self.root / "config", backup_dir=self.target,
+                            token="a+b&c")
+        with patch("beyin_web.backup.extracted_dir", return_value=self.root / "extracted"), \
+                patch("beyin_web.backup.running.find_running", return_value=7378), \
+                patch("beyin_web.backup.subprocess.Popen") as spawn:
+            address = open_backup(settings, info.id)
+        parsed = urllib.parse.urlsplit(address)
+        self.assertEqual((parsed.scheme, parsed.hostname, parsed.port, parsed.path),
+                         ("http", "127.0.0.1", 7378, "/"))
+        self.assertEqual(urllib.parse.parse_qs(parsed.query), {"t": [settings.token]})
+        spawn.assert_not_called()
+
+    def test_open_real_viewer_reuses_server_and_never_calls_beyin(self) -> None:
+        called = self.root / "beyin-called.txt"
+        (self.vault / "beyin.py").write_text(
+            f"from pathlib import Path\nPath({str(called)!r}).write_text('called', encoding='utf-8')\n",
+            encoding="utf-8",
+        )
+        info = self.create()
+        data = self.root / "data"
+        environment = {"LOCALAPPDATA": str(data), "XDG_DATA_HOME": str(data)}
+        if sys.platform == "darwin":
+            environment["HOME"] = str(data)
+        real_popen = subprocess.Popen
+        for token_enabled in (True, False):
+            with self.subTest(token_enabled=token_enabled), patch.dict(os.environ, environment):
+                settings = load_settings(self.vault, self.root / "viewer-config", port=7373,
+                                         token_enabled=token_enabled, backup_dir=self.target)
+                processes: list[subprocess.Popen] = []
+
+                def spawn(*args: object, **kwargs: object):
+                    process = real_popen(*args, **kwargs)
+                    processes.append(process)
+                    return process
+
+                opener = urllib.request.build_opener(
+                    urllib.request.ProxyHandler({}),
+                    urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
+                )
+                base = ""
+
+                def request(method: str, path: str, body: object = None):
+                    headers = {"Origin": base.rstrip("/"), "X-Beyin-Web": "1",
+                               "Content-Type": "application/json"}
+                    data_bytes = json.dumps(body).encode("utf-8") if body is not None else None
+                    query = urllib.request.Request(base + path, data=data_bytes, headers=headers, method=method)
+                    try:
+                        response = opener.open(query, timeout=5)
+                    except urllib.error.HTTPError as error:
+                        response = error
+                    with response:
+                        return response.status, json.loads(response.read())
+
+                try:
+                    with patch("beyin_web.backup.subprocess.Popen", side_effect=spawn) as popen:
+                        address = open_backup(settings, info.id)
+                        parsed = urllib.parse.urlsplit(address)
+                        self.assertEqual(parsed.hostname, "127.0.0.1")
+                        self.assertEqual(bool(parsed.query), token_enabled)
+                        base = f"http://127.0.0.1:{parsed.port}/"
+                        with opener.open(address, timeout=5) as response:
+                            response.read()
+                        status, pulse = request("GET", "api/v1/pulse")
+                        self.assertEqual(status, 200)
+                        self.assertEqual(pulse["backup_view"], {
+                            "label": info.vault_name, "created_at": info.created_at,
+                            "home": "http://127.0.0.1:7373/",
+                        })
+                        self.assertTrue(pulse["read_only"])
+                        self.assertFalse(pulse["beyin"]["available"])
+                        status, payload = request("POST", "api/v1/goals", {})
+                        self.assertEqual(status, 403)
+                        self.assertEqual(payload["error"]["code"], "read_only")
+                        request("GET", "api/v1/search?mode=beyin&q=example")
+                        self.assertFalse(called.exists())
+                        self.assertEqual(open_backup(settings, info.id), address)
+                        self.assertEqual(popen.call_count, 1)
+                        expected_data = (data / "Library" / "Application Support" / "beyin-web"
+                                         if sys.platform == "darwin" else data / "beyin-web")
+                        self.assertEqual(extracted_dir(self.target / info.file).parent, expected_data / "backups")
+                finally:
+                    try:
+                        if base:
+                            status, _ = request("POST", "api/v1/shutdown", {})
+                            self.assertEqual(status, 200)
+                    finally:
+                        for process in processes:
+                            try:
+                                process.wait(timeout=10)
+                            except subprocess.TimeoutExpired:
+                                process.kill()
+                                process.wait(timeout=5)
+                                self.fail("Backup viewer did not stop after shutdown")
+
 
 class BackupAPICase(unittest.TestCase):
     def setUp(self) -> None:
@@ -208,14 +443,15 @@ class BackupAPICase(unittest.TestCase):
 
         self.addCleanup(stop)
 
-    def request(self, method: str, body: object = None, *, origin: bool = True):
+    def request(self, method: str, body: object = None, *, origin: bool = True,
+                path: str = "/api/v1/backups"):
         port = self.server.server_address[1]
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
         self.addCleanup(connection.close)
         headers = {"Content-Type": "application/json", "X-Beyin-Web": "1"}
         if origin:
             headers["Origin"] = f"http://127.0.0.1:{port}"
-        connection.request(method, "/api/v1/backups", body=json.dumps(body) if body is not None else None,
+        connection.request(method, path, body=json.dumps(body) if body is not None else None,
                            headers=headers)
         response = connection.getresponse()
         return response.status, json.loads(response.read())
@@ -257,3 +493,41 @@ class BackupAPICase(unittest.TestCase):
         self.assertEqual(status, 500)
         self.assertIn("backup_failed", json.dumps(payload))
         self.assertNotIn("private vault contents", json.dumps(payload))
+
+    def test_open_in_read_only_and_backup_view(self) -> None:
+        self.settings = replace(self.settings, backup_view={"label": "Previous backup"})
+        self.start_server(read_only=True)
+        path = "/api/v1/backups/012345abcdef/open"
+        with patch("beyin_web.http.backups.open_backup", return_value="http://127.0.0.1:7374/") as opening:
+            status, payload = self.request("POST", {}, path=path)
+        self.assertEqual(status, 200)
+        self.assertEqual(payload, {"url": "http://127.0.0.1:7374/"})
+        self.assertEqual(urllib.parse.urlsplit(payload["url"]).hostname, "127.0.0.1")
+        opening.assert_called_once_with(self.server.settings, "012345abcdef")
+
+    def test_open_error_mapping(self) -> None:
+        self.start_server()
+        path = "/api/v1/backups/012345abcdef/open"
+        cases = (
+            (LookupError(), 404, "not_found"),
+            (ValueError("unverified"), 409, "backup_unverified"),
+            (ValueError("unsafe_entry"), 422, "backup_unsafe"),
+            (ValueError("too_large"), 422, "backup_unsafe"),
+            (TimeoutError(), 504, "timeout"),
+            (OSError("private vault contents"), 500, "backup_failed"),
+        )
+        for error, expected_status, code in cases:
+            with self.subTest(code=code), patch("beyin_web.http.backups.open_backup", side_effect=error):
+                status, payload = self.request("POST", {}, path=path)
+            self.assertEqual(status, expected_status)
+            self.assertEqual(payload["error"]["code"], code)
+            self.assertNotIn("private vault contents", json.dumps(payload))
+
+    def test_open_requires_empty_body_origin_and_valid_id(self) -> None:
+        self.start_server()
+        path = "/api/v1/backups/012345abcdef/open"
+        with patch("beyin_web.http.backups.open_backup") as opening:
+            self.assertEqual(self.request("POST", {"unexpected": True}, path=path)[0], 400)
+            self.assertEqual(self.request("POST", {}, origin=False, path=path)[0], 403)
+            self.assertEqual(self.request("POST", {}, path="/api/v1/backups/not-an-id/open")[0], 404)
+        opening.assert_not_called()

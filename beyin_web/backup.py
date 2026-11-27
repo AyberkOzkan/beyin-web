@@ -3,17 +3,25 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
+import stat
+import subprocess
+import sys
 import tempfile
 import threading
+import time
 import zipfile
 import zlib
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlencode
 
 from beyin_web import __version__
+from beyin_web import running
 from beyin_web.config import Settings
+from beyin_web.install import data_directory
 from beyin_web.vault.records import classify
 from beyin_web.vault.scan import MarkdownSource
 
@@ -21,6 +29,10 @@ from beyin_web.vault.scan import MarkdownSource
 MANIFEST = "beyin-web-backup.json"
 MAX_MANIFEST_SIZE = 1024 * 1024
 _backup_lock = threading.Lock()
+_open_lock = threading.Lock()
+EXTRACTED_MARKER = ".beyin-web-backup"
+MAX_EXTRACTED_SIZE = 2 * 1024 * 1024 * 1024
+MAX_ENTRIES = 50_000
 
 
 @dataclass(frozen=True)
@@ -76,6 +88,122 @@ def _verified(path: Path) -> bool | None:
         return text == f"{digest}  {path.name}\n"
     except (OSError, UnicodeError, ValueError):
         return False
+
+
+def verify_backup(zip_path: Path) -> bool:
+    return _verified(zip_path) is True
+
+
+def extracted_dir(zip_path: Path) -> Path:
+    return data_directory() / "backups" / zip_path.stem
+
+
+def extract_backup(zip_path: Path, destination: Path) -> Path:
+    digest = _digest(zip_path)
+    destination = destination.absolute()
+    partial = destination.with_name(destination.name + ".partial")
+
+    def remove(path: Path) -> None:
+        if path.is_symlink() or path.is_file():
+            path.unlink()
+        elif path.exists():
+            shutil.rmtree(path)
+
+    remove(partial)
+    if destination.is_dir() and not destination.is_symlink():
+        marker = destination / EXTRACTED_MARKER
+        try:
+            if not marker.is_symlink() and marker.read_text(encoding="utf-8") == digest:
+                return destination
+        except (OSError, UnicodeError):
+            pass
+    with zipfile.ZipFile(zip_path) as archive:
+        entries = archive.infolist()
+        if len(entries) > MAX_ENTRIES or sum(entry.file_size for entry in entries) > MAX_EXTRACTED_SIZE:
+            raise ValueError("too_large")
+        validated: list[tuple[zipfile.ZipInfo, Path, bool]] = []
+        for entry in entries:
+            name = entry.orig_filename.replace("\\", "/")
+            directory = name.endswith("/")
+            parts = (name[:-1] if directory else name).split("/")
+            if (name.startswith("/") or re.match(r"^[A-Za-z]:", name)
+                    or "\0" in name or any(part in {"", ".."} or ":" in part
+                                           or (part != "." and not part.rstrip(" .")) for part in parts)
+                    or stat.S_ISLNK(entry.external_attr >> 16)):
+                raise ValueError("unsafe_entry")
+            path = partial.joinpath(*parts)
+            if not path.resolve().is_relative_to(partial.resolve()):
+                raise ValueError("unsafe_entry")
+            validated.append((entry, path, directory))
+        partial.mkdir(parents=True)
+        try:
+            total = 0
+            for entry, path, directory in validated:
+                if directory:
+                    path.mkdir(parents=True, exist_ok=True)
+                    continue
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(entry) as source, path.open("wb") as output:
+                    while chunk := source.read(1024 * 1024):
+                        total += len(chunk)
+                        if total > MAX_EXTRACTED_SIZE:
+                            raise ValueError("too_large")
+                        output.write(chunk)
+            (partial / EXTRACTED_MARKER).write_text(digest, encoding="utf-8")
+            remove(destination)
+            os.replace(partial, destination)
+        except BaseException:
+            remove(partial)
+            raise
+    return destination
+
+
+def open_backup(settings: Settings, backup_id: str) -> str:
+    with _open_lock:
+        target = backup_dir(settings)
+        item = next((item for item in list_backups(target) if item.id == backup_id), None)
+        if item is None:
+            raise LookupError(backup_id)
+        archive = target / item.file
+        if not verify_backup(archive):
+            raise ValueError("unverified")
+        try:
+            destination = extract_backup(archive, extracted_dir(archive))
+        except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError) as error:
+            raise OSError("backup_failed") from error
+        port = running.find_running(destination, settings.config_dir, read_only=True)
+        if port is None:
+            environment = os.environ.copy()
+            environment["PYTHONPATH"] = str(Path(__file__).resolve().parent.parent)
+            environment["BEYIN_WEB_BACKUP_CONFIG_DIR"] = str(settings.config_dir.resolve())
+            command = [
+                sys.executable, "-m", "beyin_web", "--vault", str(destination),
+                "--backup-view", item.vault_name or item.file, "--home-port", str(settings.port),
+                "--backup-dir", str(target), "--idle-exit", "30", "--port", "7374",
+                "--lang", settings.language,
+            ]
+            if not settings.token_enabled:
+                command.append("--no-token")
+            options: dict[str, object] = {}
+            if os.name == "nt":
+                options["creationflags"] = subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS
+            else:
+                options["start_new_session"] = True
+            subprocess.Popen(command, env=environment, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **options)
+            deadline = time.monotonic() + 15
+            while port is None:
+                port = running.find_running(destination, settings.config_dir, read_only=True)
+                if port is not None:
+                    break
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("backup_start_timeout")
+                time.sleep(min(0.25, remaining))
+        address = f"http://127.0.0.1:{port}/"
+        if settings.token_enabled:
+            address += "?" + urlencode({"t": settings.token})
+        return address
 
 
 def _info(path: Path) -> BackupInfo:

@@ -29,6 +29,7 @@ class Settings:
     language: str = LANGUAGES[0]
     config_dir: Path = field(default_factory=lambda: config_directory())
     backup_dir: Path | None = None
+    backup_view: dict[str, object] | None = None
 
 
 def config_directory(

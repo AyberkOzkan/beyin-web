@@ -195,6 +195,8 @@ class API:
                         "obsidian_uri": obsidian_vault_uri(str(self.server.settings.vault)),
                         "hidden_private": snapshot.hidden_private,
                         "language": self.server.settings.language,
+                        "backup_view": self.server.settings.backup_view,
+                        "read_only": self.server.settings.read_only,
                         "beyin": {"available": available, "stamp": stamp, "version": health["installed_version"],
                                   "up_to_date": health["up_to_date"]}}
             else:

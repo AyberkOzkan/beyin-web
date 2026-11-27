@@ -67,11 +67,13 @@ MESSAGES["tr"].update({
     "backup_written": "Yedek alındı: {path}",
     "backup_failed": "Yedek alınamadı: {reason}",
     "backup_exclusive": "--backup, --install veya --uninstall ile birlikte kullanılamaz.",
+    "backup_view_directory": "--backup-view için --backup-dir gereklidir.",
 })
 MESSAGES["en"].update({
     "backup_written": "Backup written: {path}",
     "backup_failed": "Backup failed: {reason}",
     "backup_exclusive": "--backup cannot be combined with --install or --uninstall.",
+    "backup_view_directory": "--backup-view requires --backup-dir.",
 })
 
 
@@ -90,6 +92,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--uninstall", action="store_true")
     parser.add_argument("--backup", action="store_true")
     parser.add_argument("--backup-dir", type=Path)
+    parser.add_argument("--backup-view", help=argparse.SUPPRESS)
+    parser.add_argument("--home-port", type=int, default=7373, help=argparse.SUPPRESS)
     parser.add_argument(
         "--version", action="version", version=f"beyin-web {__version__}"
     )
@@ -97,7 +101,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     text = MESSAGES[args.lang or LANGUAGES[0]]
     args.port_explicit = args.port is not None
     if args.port is None:
-        args.port = 7373
+        args.port = 7374 if args.backup_view is not None else 7373
     if not 0 <= args.port <= 65535:
         parser.error(text["port_range"])
     if args.idle_exit is not None and args.idle_exit <= 0:
@@ -106,6 +110,13 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         parser.error(text["install_exclusive"])
     if args.backup and (args.install or args.uninstall):
         parser.error(text["backup_exclusive"])
+    if not 1 <= args.home_port <= 65535:
+        parser.error(text["port_range"])
+    if args.backup_view is not None:
+        if args.backup_dir is None:
+            parser.error(text["backup_view_directory"])
+        args.read_only = True
+        args.no_beyin = True
     return args
 
 
@@ -152,7 +163,8 @@ def find_running(settings: Settings) -> int | None:
 def bind_server(
     settings: Settings, source: VaultSource, runtime: BeyinRuntime,
 ) -> ThreadingHTTPServer:
-    for port in range(settings.port, min(settings.port + 20, 65535) + 1):
+    first_port = 7374 if settings.backup_view is not None else settings.port
+    for port in range(first_port, min(first_port + 20, 65535) + 1):
         try:
             return create_server(replace(settings, port=port), source, runtime)
         except OSError as error:
@@ -222,6 +234,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             stream.reconfigure(errors="replace")
     args = parse_args(argv)
     directory = config_directory()
+    if args.backup_view is not None and os.environ.get("BEYIN_WEB_BACKUP_CONFIG_DIR"):
+        directory = Path(os.environ["BEYIN_WEB_BACKUP_CONFIG_DIR"])
     text = MESSAGES[resolve_language(args.lang, read_config(directory / "config.json"))]
     if args.uninstall:
         try:
@@ -258,6 +272,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             language=args.lang,
             backup_dir=args.backup_dir,
         )
+        if args.backup_view is not None:
+            from beyin_web.backup import backup_dir, extracted_dir, list_backups
+
+            item = next((item for item in list_backups(backup_dir(settings))
+                         if extracted_dir(backup_dir(settings) / item.file).resolve() == settings.vault), None)
+            settings = replace(settings, backup_view={
+                "label": args.backup_view,
+                "created_at": item.created_at if item is not None else None,
+                "home": f"http://127.0.0.1:{args.home_port}/",
+            })
         if args.backup:
             from datetime import datetime
             from beyin_web.backup import backup_dir, create_backup
