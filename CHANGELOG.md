@@ -2,6 +2,7 @@
 
 ## Yayımlanmamış
 
+- Arama kutusu yazarken duraklayınca baştan kurulmuyor; imleç yerinde kalıyor.
 - Yerel arama sözcük başından eşleşir, tırnakla tam ifade arar ve Türkçe harflerle tam eşleşenleri öne alır; `ısı → projesi` yanlış eşleşmesi düzeltildi. `cinar → Çınar` ve `api → API` katlaması korunur.
 - Proje ve görev sayfalarına **Ajana ver** düğmesi eklendi: mevcut durum ve kaynak yolları sohbete yapıştırılacak kısa bir Markdown blok olarak kopyalanır; vault'a ya da sunucuya yazılmaz.
 - Gizlilik Beyin'le aynı kurala getirildi: `visibility: private` notların yanı sıra hassas klasörlerdeki notlar da okunmadan gizlenir; hassas klasördeki veya `private` bir kaynağa bağlı receipt'ler de artık gizlenir ve gizli sayısına eklenir. Güvenilmez rozeti `trust: untrusted`, `trusted: false` ve `status: untrusted` kayıtlarında da görünür; bu kayıtlar gizlenmez.
