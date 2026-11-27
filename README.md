@@ -133,6 +133,8 @@ Bir güvenlik açığı bulursan herkese açık issue yerine deponun **Security*
 | `--lang tr\|en` | Arayüzün ve terminal mesajlarının varsayılan dili; verilmezse Türkçe. |
 | `--install` | Bu kullanıcı için kurar: kopya, vault ayarı ve kısayol. `--vault` ve `--lang` ile birlikte verilir. |
 | `--uninstall` | Kısayolları ve kurulu kopyayı siler. |
+| `--backup` | Vault'un yedeğini alır ve çıkar: tarihli bir ZIP ve yanında `.sha256`. Vault'a yazmaz; gizli notlar da yedeğe girer. |
+| `--backup-dir YOL` | Yedek klasörü; verilmezse `config.json`'daki `backup_dir`, o da yoksa vault'un yanındaki `Beyin-yedekler`. Vault'un içinde olamaz. |
 | `--reuse` | Aynı vault için çalışan bir arayüz varsa yenisini başlatmaz, onun adresini açar. Kısayol bunu kullanır. |
 | `--version` | `beyin-web 0.2.2` yazdırıp çıkar. |
 
@@ -153,6 +155,7 @@ Kurulum bu dosyayı senin yerine yazar; elle de oluşturabilirsin:
 | `beyin` | `false` ise Beyin çağrıları kapatılır. |
 | `read_only` | `true` ise vault'a yazılmaz (`--read-only` ile aynı). |
 | `language` | `"tr"` ya da `"en"`; arayüzün varsayılan dili. `--lang` önceliklidir. |
+| `backup_dir` | Yedeklerin yazılacağı klasör (mutlak yol). `--backup-dir` önceliklidir. |
 
 ```json
 {
@@ -241,7 +244,11 @@ python scripts/measure.py VAULT --api --no-beyin --repeat 20 --idle 60
 
 beyin-web is a local web interface for [avenoxbeyin](https://github.com/avenoxai/avenoxbeyin) ("Beyin"), a local second brain for coding agents that keeps everything in Markdown inside an Obsidian vault. It shows what Beyin has written there (projects, tasks, receipts, session cards, rules, knowledge notes) on plain pages, for people who do not want to learn Obsidian. **It needs a vault managed by Beyin; on its own it has nothing to show.** It never writes to Beyin's state folder, calls only `doctor` and `context --no-sync`, and writes to the vault only from the Goals page. Python 3.11+, no dependencies, no build step. To install, open your vault in your AI client and ask it to read [beyin-web.md](https://raw.githubusercontent.com/AyberkOzkan/beyin-web/main/beyin-web.md) and install beyin-web; or download the package from the [latest release](https://github.com/AyberkOzkan/beyin-web/releases/latest) and run `python3 -m beyin_web --install --vault "/home/deniz/Beyin"` in its folder. The interface is in Turkish and English (Settings, or `--lang en`); the documentation is in Turkish.
 
+<<<<<<< ours
 Search tips: local search matches word beginnings; quotes search for an exact phrase (`"last session"`), and exact Turkish letter matches rank first. `cinar` still finds `Çınar`, and `api` still finds `API`. English paths such as `#/projects` also work; the app's own links stay Turkish.
+=======
+Search tips: local search matches word beginnings; quotes search for an exact phrase (`"last session"`), and exact Turkish letter matches rank first. `cinar` still finds `Çınar`, and `api` still finds `API`. `--backup` writes a dated ZIP of the vault (and a `.sha256`) next to it, in `Beyin-yedekler`, or in `--backup-dir`/`backup_dir`.
+>>>>>>> theirs
 
 Home shows incoming work since your last visit, changed notes and tasks, notes changed without a receipt, the last session card and open threads. The last visit is stored only in your browser; opening the interface on another port counts as a first visit.
 

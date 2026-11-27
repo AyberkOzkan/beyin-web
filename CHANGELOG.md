@@ -2,6 +2,7 @@
 
 ## Yayımlanmamış
 
+- Yedek: `--backup` vault'un tarihli bir ZIP'ini ve SHA-256 özetini yedek klasörüne yazar (varsayılan vault'un yanındaki `Beyin-yedekler`); `GET`/`POST /api/v1/backups` listeler ve yedek alır. Vault'a yazılmaz, `--read-only`'de de çalışır.
 <<<<<<< ours
 <<<<<<< ours
 <<<<<<< ours
