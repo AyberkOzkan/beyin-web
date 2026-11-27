@@ -2,6 +2,7 @@
 
 ## Yayımlanmamış
 
+- Beyin sürümü değişince üst çubukta kapatılabilir bir uyarı gösterilir ve açık sayfa yeniden okunur.
 - Arama kutusu yazarken duraklayınca baştan kurulmuyor; imleç yerinde kalıyor.
 - Hafıza sayfasına oturum ve arşiv kararlarını birleştiren, proje ve metinle süzülebilen salt okunur Kararlar sekmesi eklendi.
 - Ana Sayfa, son bakıştan beri değişip o penceredeki hiçbir receipt'te anılmayan notları özet satırında ve “Habersiz değişenler” sütununda gösterir.
