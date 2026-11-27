@@ -4,6 +4,7 @@
 
 <<<<<<< ours
 <<<<<<< ours
+<<<<<<< ours
 - Arama kutusu yazarken duraklayınca baştan kurulmuyor; imleç yerinde kalıyor.
 =======
 - Hafıza sayfasına oturum ve arşiv kararlarını birleştiren, proje ve metinle süzülebilen salt okunur Kararlar sekmesi eklendi.
@@ -12,6 +13,9 @@
 =======
 - Ana Sayfa, son bakıştan beri değişip o penceredeki hiçbir receipt'te anılmayan notları özet satırında ve “Habersiz değişenler” sütununda gösterir.
 
+>>>>>>> theirs
+=======
+- İngilizce adres takma adları eklendi; uygulamanın kendi bağlantıları Türkçe kalır.
 >>>>>>> theirs
 - Yerel arama sözcük başından eşleşir, tırnakla tam ifade arar ve Türkçe harflerle tam eşleşenleri öne alır; `ısı → projesi` yanlış eşleşmesi düzeltildi. `cinar → Çınar` ve `api → API` katlaması korunur.
 - Proje ve görev sayfalarına **Ajana ver** düğmesi eklendi: mevcut durum ve kaynak yolları sohbete yapıştırılacak kısa bir Markdown blok olarak kopyalanır; vault'a ya da sunucuya yazılmaz.
