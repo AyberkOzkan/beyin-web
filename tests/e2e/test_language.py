@@ -30,6 +30,12 @@ class LanguageTestCase(PageTestCase):
 
 
 class LanguageSwitchTests(LanguageTestCase):
+    def test_english_projects_alias_renders_and_marks_the_turkish_link_current(self) -> None:
+        self.open("#/projects")
+        self.assertEqual(self.text("#main h1"), self.messages["page.projects.title"])
+        link = self.wait_for('.nav-link[href="#/projeler"]')
+        self.assertEqual(link.get_attribute("aria-current"), "page")
+
     def test_switch_translates_the_page_and_survives_a_reload(self) -> None:
         turkish, english = self.messages, messages("en")
         self.open("#/gunlukler/2026-01-12")

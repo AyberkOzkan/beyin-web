@@ -56,6 +56,32 @@ test("illustration slots accept only the four English names and local sources", 
   } finally { globalThis.document = original; }
 });
 
+test("English aliases parse like their Turkish counterparts", () => {
+  const cases = [
+    ["#/projects", "#/projeler"],
+    ["#/projects/atlas%20plan", "#/projeler/atlas%20plan"],
+    ["#/knowledge", "#/bilgi"],
+    ["#/knowledge/abc123", "#/bilgi/abc123"],
+    ["#/note/abc123", "#/not/abc123"],
+    ["#/journal", "#/gunlukler"],
+    ["#/journal/2026-01-01", "#/gunlukler/2026-01-01"],
+    ["#/graph", "#/grafik"],
+    ["#/search", "#/arama"],
+    ["#/memory", "#/hafiza"],
+    ["#/reports", "#/raporlar"],
+    ["#/goals", "#/hedefler"],
+  ];
+  for (const [english, turkish] of cases) {
+    assert.deepEqual(parseRoute(english), parseRoute(turkish));
+    const query = "?q=atlas+plan&kip=liste&bolum=notlar&proje=atlas";
+    assert.deepEqual(parseRoute(english + query), parseRoute(turkish + query));
+  }
+  assert.deepEqual(parseRoute("#/projects/atlas%20plan"), { page: "projects", params: { name: "atlas plan" } });
+  for (const hash of ["#/journal/2026-1-1", "#/settings"]) {
+    assert.deepEqual(parseRoute(hash), { page: "notFound", params: {} });
+  }
+});
+
 test("every route in the contract parses with decoded parameters", () => {
   const cases = [
     ["", "home", {}], ["#/", "home", {}], ["#/projeler", "projects", {}],

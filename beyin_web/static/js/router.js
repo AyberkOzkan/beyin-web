@@ -12,6 +12,18 @@ const routes = [
   [/^\/hafiza$/, "memory", []],
   [/^\/raporlar$/, "reports", []],
   [/^\/hedefler$/, "goals", []],
+  [/^\/projects$/, "projects", []],
+  [/^\/projects\/([^/]+)$/, "projects", ["name"]],
+  [/^\/knowledge$/, "knowledge", []],
+  [/^\/knowledge\/([^/]+)$/, "knowledge", ["rid"]],
+  [/^\/note\/([^/]+)$/, "record", ["rid"]],
+  [/^\/journal$/, "journal", []],
+  [/^\/journal\/(\d{4}-\d{2}-\d{2})$/, "journal", ["date"]],
+  [/^\/graph$/, "graph", []],
+  [/^\/search$/, "search", []],
+  [/^\/memory$/, "memory", []],
+  [/^\/reports$/, "reports", []],
+  [/^\/goals$/, "goals", []],
   [/^\/_vitrin$/, "showcase", []],
 ];
 
