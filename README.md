@@ -81,6 +81,7 @@ Kısayola tıkla, tarayıcıda açılsın. Zaten açıksa ikinci tıklama yeni b
 - **İşin bitince:** dişli → **Arayüzü kapat**. Unutursan dert değil; yarım saat dokunulmazsa kendini kapatır.
 - **Obsidian'a geçmek:** üst çubuktaki düğme, baktığın notu ya da vault'u doğrudan Obsidian'da açar.
 - **Ajana ver:** proje ya da görev sayfasındaki düğme, durumu sohbete yapıştırılacak kısa bir metin olarak kopyalar; vault'a bir şey yazmaz.
+- **Hızlı geçiş:** `Ctrl+K` her sayfadan bir pencere açar; sayfa, proje ya da not adını yazıp Enter'a bas. `/` üst çubuktaki aramaya gider.
 
 Kurmadan bir göz atmak istersen paketin ya da deponun klasöründe `python3 -m beyin_web --vault "/home/deniz/Beyin" --open` yeter.
 
@@ -244,7 +245,7 @@ python scripts/measure.py VAULT --api --no-beyin --repeat 20 --idle 60
 
 beyin-web is a local web interface for [avenoxbeyin](https://github.com/avenoxai/avenoxbeyin) ("Beyin"), a local second brain for coding agents that keeps everything in Markdown inside an Obsidian vault. It shows what Beyin has written there (projects, tasks, receipts, session cards, rules, knowledge notes) on plain pages, for people who do not want to learn Obsidian. **It needs a vault managed by Beyin; on its own it has nothing to show.** It never writes to Beyin's state folder, calls only `doctor` and `context --no-sync`, and writes to the vault only from the Goals page. Python 3.11+, no dependencies, no build step. To install, open your vault in your AI client and ask it to read [beyin-web.md](https://raw.githubusercontent.com/AyberkOzkan/beyin-web/main/beyin-web.md) and install beyin-web; or download the package from the [latest release](https://github.com/AyberkOzkan/beyin-web/releases/latest) and run `python3 -m beyin_web --install --vault "/home/deniz/Beyin"` in its folder. The interface is in Turkish and English (Settings, or `--lang en`); the documentation is in Turkish.
 
-Search tips: local search matches word beginnings; quotes search for an exact phrase (`"last session"`), and exact Turkish letter matches rank first. `cinar` still finds `Çınar`, and `api` still finds `API`. English paths such as `#/projects` also work; the app's own links stay Turkish. `--backup` writes a dated ZIP of the vault (and a `.sha256`) next to it, in `Beyin-yedekler`, or in `--backup-dir`/`backup_dir`.
+Search tips: local search matches word beginnings; quotes search for an exact phrase (`"last session"`), and exact Turkish letter matches rank first. `cinar` still finds `Çınar`, and `api` still finds `API`. English paths such as `#/projects` also work; the app's own links stay Turkish. `--backup` writes a dated ZIP of the vault (and a `.sha256`) next to it, in `Beyin-yedekler`, or in `--backup-dir`/`backup_dir`. `Ctrl+K` jumps to any page, project or note by name.
 
 Home shows incoming work since your last visit, changed notes and tasks, notes changed without a receipt, the last session card and open threads. The last visit is stored only in your browser; opening the interface on another port counts as a first visit.
 

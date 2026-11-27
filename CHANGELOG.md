@@ -2,6 +2,7 @@
 
 ## Yayımlanmamış
 
+- Ctrl+K (Mac’te Meta+K) ile sayfa, proje ve kayıtlara hızlı geçiş eklendi; üst çubuk aramasının kısayolu `/` oldu.
 - Beyin sürümü değişince üst çubukta kapatılabilir bir uyarı gösterilir ve açık sayfa yeniden okunur.
 - Arama kutusu yazarken duraklayınca baştan kurulmuyor; imleç yerinde kalıyor.
 - Hafıza sayfasına oturum ve arşiv kararlarını birleştiren, proje ve metinle süzülebilen salt okunur Kararlar sekmesi eklendi.
