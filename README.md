@@ -61,7 +61,7 @@ Markdown dosyaları Beyin için doğru bir tercih, ama bir dosya listesine bakı
 
 | Sayfa | Sorduğun | Nereden okur |
 | --- | --- | --- |
-| Ana Sayfa | Nerede kalmıştık, şu an ne açık? | Son bakıştan beri gelenler, son oturum kartı, açık konular, görevler, receipt'ler; son bakış yalnızca tarayıcıda tutulur (port değişirse ilk ziyaret sayılır). |
+| Ana Sayfa | Nerede kalmıştık, şu an ne açık? | Son bakıştan beri gelenler, habersiz değişen notlar, son oturum kartı, açık konular, görevler, receipt'ler; son bakış yalnızca tarayıcıda tutulur (port değişirse ilk ziyaret sayılır). |
 | Projeler | Bu proje ne durumda, sırada ne var? | `project` alanı, proje notu, `tasks/`, receipt'ler |
 | Hedefler | Kendime ne hedef koydum, ne kadar yol aldım? | `kind: goal` ve `kind: habit` notları (`goals/`) |
 | Bilgi | Bu konuda ne öğrenmiştik? | `knowledge/` notları ve bağlantıları |
@@ -243,7 +243,7 @@ beyin-web is a local web interface for [avenoxbeyin](https://github.com/avenoxai
 
 Search tips: local search matches word beginnings; quotes search for an exact phrase (`"last session"`), and exact Turkish letter matches rank first. `cinar` still finds `Çınar`, and `api` still finds `API`.
 
-Home shows incoming work since your last visit, changed notes and tasks, the last session card and open threads. The last visit is stored only in your browser; opening the interface on another port counts as a first visit.
+Home shows incoming work since your last visit, changed notes and tasks, notes changed without a receipt, the last session card and open threads. The last visit is stored only in your browser; opening the interface on another port counts as a first visit.
 
 **Hand to agent:** the button on a project or task page copies its current state as a short text to paste into a chat; it writes nothing to the vault.
 
