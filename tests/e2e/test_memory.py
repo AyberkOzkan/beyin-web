@@ -8,6 +8,59 @@ from tests.e2e.support import PageTestCase
 
 
 class MemoryTests(PageTestCase):
+    def test_decisions_tab_filters_and_address(self) -> None:
+        from selenium.webdriver.support.ui import Select
+
+        folder = self.vault / "🔮 850-Companion"
+        (folder / "Kararlar.md").write_text("""# Kararlar
+## 2026-11-03 22:00 · atlas: Salon · abcdef12
+- **Karar (Ayberk):** Dar kural.
+- **Karar (Deniz):** İkinci karar.
+## 2026-11-02 · cinar: Bahçe
+- **Karar:** Başka proje.
+## 2026-11-01 · Genel karar
+- **Karar:** Projesiz karar.
+""", encoding="utf-8")
+        (folder / "Last-Session.md").write_text("""# Son oturum
+## 2026-11-04 09:30 · atlas: Yeni
+- **Karar (Ayberk):** Oturum kararı.
+## 2026-11-03 22:00 · atlas: Salon · abcdef12
+- **Karar (Ayberk):** Dar kural.
+""", encoding="utf-8")
+        self.restart_server()
+        self.open("#/hafiza?bolum=kararlar")
+        self.filled()
+        tabs = self.all(".memory-tabs [data-tab]")
+        self.assertEqual(tabs[4].get_attribute("data-tab"), "kararlar")
+        self.assertIn("5", tabs[4].text)
+        self.assertEqual(self.shown(), ["memory-kararlar"])
+        self.assertEqual(len(self.all(".memory-decision")), 5)
+        self.assertEqual(len(self.all(".memory-decision-source")), 1)
+        self.assertEqual(len(self.all(".memory-decision a")), 0)
+        address = self.hash()
+        Select(self.wait_for("#memory-project")).select_by_value("atlas")
+        self.wait_until(lambda driver: len(self.all(".memory-decision")) == 3)
+        search = self.wait_for("#memory-kararlar input")
+        search.send_keys("AYBERK dar")
+        self.wait_until(lambda driver: len(self.all(".memory-decision")) == 1)
+        self.assertIn("Dar kural.", self.text(".memory-decision"))
+        self.assertEqual(self.hash(), address)
+        search.clear()
+        search.send_keys("eşleşmeyen")
+        self.wait_until(lambda driver: len(self.all(".memory-decision")) == 0)
+        self.assertIn("Eşleşen karar yok", self.text("#memory-kararlar"))
+        self.assert_no_overflow()
+        self.assertEqual([entry for entry in self.driver.get_log("browser") if entry["level"] == "SEVERE"], [])
+
+    def test_decisions_empty(self) -> None:
+        self.open("#/hafiza?bolum=kararlar")
+        self.filled()
+        self.assertEqual(self.shown(), ["memory-kararlar"])
+        self.assertIn("Henüz kaydedilmiş karar yok.", self.text("#memory-kararlar"))
+        self.assertEqual(len(self.all(".memory-decision")), 0)
+        self.assert_no_overflow()
+        self.assertEqual([entry for entry in self.driver.get_log("browser") if entry["level"] == "SEVERE"], [])
+
     def filled(self) -> None:
         self.wait_for('.memory-page[aria-busy="false"]')
 
@@ -26,7 +79,7 @@ class MemoryTests(PageTestCase):
         memory = self.golden("memory")
         self.open("#/hafiza")
         self.filled()
-        self.assertEqual(len(self.all(".memory-section")), 4)
+        self.assertEqual(len(self.all(".memory-section")), 5)
         self.assertIn("Deniz", self.text("#memory-kimlik strong"))
         self.assertIn("Atlas ve Çınar", self.text("#memory-kimlik"))
         # Core.md opens with "# Kimlik"; the card title must not be repeated below itself.
@@ -250,7 +303,7 @@ class MemoryTests(PageTestCase):
             document.dispatchEvent(new CustomEvent('beyin:changed'));
         """)
         self.wait_for("#memory-kimlik [role=alert] button")
-        self.assertEqual(len(self.all(".memory-section [role=alert]")), 4)
+        self.assertEqual(len(self.all(".memory-section [role=alert]")), 5)
         self.driver.execute_script("window.failMemory = false")
         self.wait_for("#memory-kimlik [role=alert] button").click()
         self.wait_until(lambda driver: len(self.all(".memory-rule")) == 3)

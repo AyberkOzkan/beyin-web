@@ -38,3 +38,9 @@
 .health-warnings { margin: 0; padding-left: 20px; }
 .health-warnings li { margin-bottom: 12px; }
 .health-warnings code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.memory-decisions { display: grid; gap: 1rem; min-width: 0; }
+.memory-decision { min-width: 0; padding-block: 0.75rem; overflow-wrap: anywhere; }
+.memory-decision p { margin-block: 0.5rem; white-space: pre-wrap; }
+.memory-decision-caption { display: block; }
+.memory-decision-source { font-size: 0.75rem; }

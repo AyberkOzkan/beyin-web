@@ -8,13 +8,85 @@ from pathlib import Path
 from unittest.mock import patch
 
 from beyin_web.vault.companion import (
-    Rule, Thread, load_companion, parse_last_session, parse_rules, parse_threads,
+    Rule, Thread, load_companion, parse_decisions, parse_last_session, parse_rules, parse_threads,
 )
 from beyin_web.vault.scan import MarkdownSource, VaultSnapshot
 from tests.support import make_vault
 
 
 class CompanionFixtureTests(unittest.TestCase):
+    def test_decision_document(self) -> None:
+        text = """\ufeff# Kararlar
+
+`beyin.py companion-compact` arşive taşıdığı kartlardaki karar satırlarını buraya ekler.
+
+<!-- beyin-decision: 747654b195f026efdd5327eaa3fd5e83093fba4a3901eb8d67f01ebbaee044ea -->
+## 2026-11-03 22:00 · tv-grundig: Salon 7.28, yayılan engel etiketi … · 72db540e
+Arşiv: `🔮 850-Companion/Arşiv/Last-Session-2026-11.md`
+- **Karar (Ayberk):** dar kural. Sıkı, CONFIRMED ve …
+- **Karar (Deniz):** İkinci karar.
+```markdown
+- **Karar (Gizli):** Sayılmaz.
+## 2026-11-05 · sahte
+```
+## Tarihsiz bölüm
+- **Karar:** Sayılmaz.
+## 2026-11-04 · genel
+- **Karar:** Parantezsiz karar.
+"""
+        decisions = parse_decisions(text.replace("\n", "\r\n"))
+        self.assertEqual(len(decisions), 3)
+        first, second, third = decisions
+        self.assertEqual((first.date, first.time, first.label, first.session, first.who, first.text, first.source, first.archive),
+                         ("2026-11-03", "22:00", "tv-grundig: Salon 7.28, yayılan engel etiketi …", "72db540e",
+                          "Ayberk", "dar kural. Sıkı, CONFIRMED ve …", "decisions", "🔮 850-Companion/Arşiv/Last-Session-2026-11.md"))
+        self.assertEqual(second.who, "Deniz")
+        self.assertEqual((third.who, third.archive, third.time, third.session), ("", "", "", ""))
+        self.assertEqual(third.text, "Parantezsiz karar.")
+        self.assertEqual(parse_decisions(""), ())
+
+    def test_decisions_merge_sort_and_missing_archive(self) -> None:
+        folder = (self.vault / self.memory["last_session"].path).parent
+        (folder / "Last-Session.md").write_text("""# Son oturum
+## 2026-11-03 22:00 · atlas: Kart · abcdef12
+- **KARAR (Ayberk):** Ortak karar.
+- **Karar:** Karttan ilk.
+- **Karar (Deniz):** Karttan ikinci.
+## 2026-11-05 · genel
+- **Karar:** En yeni.
+""", encoding="utf-8")
+        memory = load_companion(MarkdownSource(self.vault).snapshot())
+        self.assertEqual(len(memory.decisions), 4)
+        self.assertTrue(all(item.source == "last_session" for item in memory.decisions))
+        self.assertEqual(memory.warnings, ())
+        (folder / "Kararlar.md").write_text("""# Kararlar
+## 2026-11-03 22:00 · atlas: Kart · abcdef12
+Arşiv: `Arşiv/kart.md`
+- **Karar (Ayberk):** Ortak karar.
+- **Karar:** Dosyadan.
+## 2026-11-01 · genel
+- **Karar:** En eski.
+""", encoding="utf-8")
+        decisions = load_companion(MarkdownSource(self.vault).snapshot()).decisions
+        self.assertEqual([item.text for item in decisions],
+                         ["En yeni.", "Karttan ilk.", "Karttan ikinci.", "Ortak karar.", "Dosyadan.", "En eski."])
+        common = [item for item in decisions if item.text == "Ortak karar."]
+        self.assertEqual(len(common), 1)
+        self.assertEqual((common[0].source, common[0].archive), ("decisions", "Arşiv/kart.md"))
+
+    def test_private_decisions_are_hidden(self) -> None:
+        folder = (self.vault / self.memory["last_session"].path).parent
+        (folder / "Kararlar.md").write_text("""---
+visibility: private
+---
+# Kararlar
+## 2026-11-03 · atlas: Özel
+- **Karar (Ayberk):** Özel karar.
+""", encoding="utf-8")
+        snapshot = MarkdownSource(self.vault).snapshot()
+        self.assertFalse(any(record.role == "decisions" for record in snapshot.records.values()))
+        self.assertEqual(load_companion(snapshot).decisions, ())
+
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

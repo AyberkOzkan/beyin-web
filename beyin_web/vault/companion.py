@@ -85,6 +85,18 @@ class RulesDoc:
 
 
 @dataclass(frozen=True)
+class Decision:
+    date: str
+    time: str
+    label: str
+    session: str
+    who: str
+    text: str
+    source: str
+    archive: str
+
+
+@dataclass(frozen=True)
 class Companion:
     threads: ThreadsDoc
     cards: SessionCards
@@ -93,6 +105,7 @@ class Companion:
     soul_rid: str | None
     journal_rid: str | None
     warnings: tuple[str, ...]
+    decisions: tuple[Decision, ...] = ()
 
 
 def _key(text: str) -> str:
@@ -171,6 +184,44 @@ def parse_threads(text: str) -> ThreadsDoc:
     return ThreadsDoc(tuple(active), tuple(closed), text, bool(active or closed))
 
 
+def _card_heading(title: str) -> tuple[str, str, str, str] | None:
+    parts = title.split(" · ")
+    date = _CARD_DATE.fullmatch(parts[0])
+    if date is None or len(parts) < 2:
+        return None
+    session = parts.pop() if len(parts) > 2 and _SESSION.fullmatch(parts[-1]) else ""
+    label = " · ".join(parts[1:]).strip()
+    return (date[1], date[2] or "", label, session) if label else None
+
+
+def _decisions(heading: tuple[str, str, str, str], items: LabelledItems,
+               source: str, archive: str = "") -> tuple[Decision, ...]:
+    decisions: list[Decision] = []
+    for key, value in items:
+        folded = _key(key)
+        if folded != "karar" and not folded.startswith("karar ("):
+            continue
+        who = re.search(r"\((.*?)\)", key)
+        decisions.append(Decision(*heading, who[1] if who else "", value, source, archive))
+    return tuple(decisions)
+
+
+def parse_decisions(text: str) -> tuple[Decision, ...]:
+    headings = [(offset, match[2]) for offset, line in _lines(text)
+                if (match := _HEADING.match(line)) and match[1] == "##"]
+    decisions: list[Decision] = []
+    for index, (start, title) in enumerate(headings):
+        heading = _card_heading(title)
+        if heading is None:
+            continue
+        end = headings[index + 1][0] if index + 1 < len(headings) else len(text)
+        raw = text[start:end]
+        archive = next((match[1] for _, line in _lines(raw)
+                        if (match := re.match(r"^Arşiv:[ \t]*`([^`]+)`", line))), "")
+        decisions.extend(_decisions(heading, _items(raw), "decisions", archive))
+    return tuple(decisions)
+
+
 def parse_last_session(text: str) -> SessionCards:
     headings = [(offset, match[2]) for offset, line in _lines(text)
                 if (match := _HEADING.match(line)) and match[1] == "##"]
@@ -178,19 +229,14 @@ def parse_last_session(text: str) -> SessionCards:
     for index, (start, title) in enumerate(headings):
         if _key(title) in ("önceki oturumlar", "previous"):
             break
-        parts = title.split(" · ")
-        date = _CARD_DATE.fullmatch(parts[0])
-        if date is None or len(parts) < 2:
-            continue
-        session = parts.pop() if len(parts) > 2 and _SESSION.fullmatch(parts[-1]) else ""
-        label = " · ".join(parts[1:]).strip()
-        if not label:
+        heading = _card_heading(title)
+        if heading is None:
             continue
         end = headings[index + 1][0] if index + 1 < len(headings) else len(text)
         raw = text[start:end]
         items = _items(raw)
         next_step = next((value for key, value in reversed(items) if _key(key) == "sonraki adim"), "")
-        cards.append(SessionCard(date[1], date[2] or "", label, session, items, next_step, raw))
+        cards.append(SessionCard(*heading, items, next_step, raw))
     return SessionCards(cards, text)
 
 
@@ -247,6 +293,14 @@ def load_companion(snapshot: VaultSnapshot) -> Companion:
     threads = parse_threads(threads_record.body) if threads_record else ThreadsDoc()
     cards = parse_last_session(cards_record.body) if cards_record else SessionCards()
     rules = parse_rules(rules_record.body) if rules_record else RulesDoc()
+    decisions_record = records.get("decisions")
+    archived = parse_decisions(decisions_record.body) if decisions_record else ()
+    archived_keys = {(item.date, item.time, item.label, item.text) for item in archived}
+    decisions = [item for card in cards
+                 for item in _decisions((card.date, card.time, card.label, card.session), card.items, "last_session")
+                 if (item.date, item.time, item.label, item.text) not in archived_keys]
+    decisions.extend(archived)
+    decisions.sort(key=lambda item: (item.date, item.time), reverse=True)
     warnings = tuple(f"{code}: {record.path}" for record, document, code in (
         (threads_record, threads, "threads_unstructured"),
         (cards_record, cards, "last_session_unstructured"),
@@ -255,4 +309,4 @@ def load_companion(snapshot: VaultSnapshot) -> Companion:
     return Companion(threads, cards, rules,
                      records["core"].rid if "core" in records else None,
                      records["soul"].rid if "soul" in records else None,
-                     records["journal"].rid if "journal" in records else None, warnings)
+                     records["journal"].rid if "journal" in records else None, warnings, tuple(decisions))

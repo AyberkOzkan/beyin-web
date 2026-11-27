@@ -436,6 +436,11 @@ class API:
                     "stale_count": context.get("stale_count", 0), "omitted": omitted}
         if path == "memory":
             companion = models.companion
+            decisions = []
+            for decision in companion.decisions:
+                prefix, colon, _ = decision.label.partition(":")
+                project = prefix if colon and prefix and len(prefix) < 40 and not any(char.isspace() for char in prefix) else None
+                decisions.append({**vars(decision), "project": project})
             identities = [snapshot.records[rid] for rid in (companion.core_rid, companion.soul_rid) if rid]
             return {"identity": {"structured": False, "raw": "\n\n".join(record.body for record in identities),
                                  "records": [{**record_summary(record), "body": record.body} for record in identities]},
@@ -443,7 +448,9 @@ class API:
                     "last_session": {"structured": companion.cards.structured, "raw": companion.cards.raw,
                                      "card": self._card(companion.cards[0], tz) if companion.cards else None},
                     "threads": {"structured": companion.threads.structured, "raw": companion.threads.raw,
-                                "active": companion.threads.active, "closed": companion.threads.closed}}
+                                "active": companion.threads.active, "closed": companion.threads.closed},
+                    "decisions": {"raw": "", "items": decisions,
+                                  "projects": sorted({item["project"] for item in decisions if item["project"]})}}
         if path == "home":
             return self._home(snapshot, models, now, params.get("since"))
         raise APIError(404, "not_found")

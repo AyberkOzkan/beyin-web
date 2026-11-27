@@ -4,12 +4,14 @@ import { t, formatDate, formatTime } from "../i18n.js";
 import { mountMarkdown } from "../markdown.js";
 import { headingArt, card, tabs, filterBox, emptyState, errorState, skeleton } from "../components/index.js";
 import { withoutLeadingTitle } from "./knowledge-model.js";
-import { sections, sectionFromHash, scopeList, filterRules, sectionHasContent, sectionCount } from "./memory-model.js";
+import { sections, sectionFromHash, scopeList, filterRules, filterDecisions, sectionHasContent, sectionCount } from "./memory-model.js";
 
-const names = ["identity", "rules", "last_session", "threads"];
+const names = ["identity", "rules", "last_session", "threads", "decisions"];
 let active = null;
 // The search text is not in the address: choosing a scope redraws the page and must not clear it.
 let ruleQuery = "";
+let decisionQuery = "";
+let decisionProject = "";
 
 function markdown(body) {
   const root = el("div", { class: "memory-markdown" });
@@ -80,6 +82,37 @@ function rules(data, state) {
     el("label", { class: "memory-filter", for: "memory-scope" }, t("memory.scopeFilter"), select), toggle), count, list];
 }
 
+function decisionRow(item) {
+  const meta = el("div", { class: "row memory-meta" }, date(item.date));
+  if (item.time) {
+    const timestamp = `${item.date}T${item.time}:00`;
+    meta.append(el("time", { datetime: timestamp }, formatTime(timestamp)));
+  }
+  if (item.project) meta.append(el("span", { class: "badge" }, item.project));
+  if (item.source === "last_session") meta.append(el("span", { class: "badge memory-decision-source" }, t("memory.decisions.lastSession")));
+  return el("article", { class: "memory-decision" }, meta, el("p", {}, item.text),
+    el("small", { class: "muted memory-decision-caption" }, [item.who, item.label].filter(Boolean).join(" · ")));
+}
+
+function decisions(data) {
+  if (!data.projects.includes(decisionProject)) decisionProject = "";
+  const list = el("div", { class: "memory-decisions" });
+  function show() {
+    const shown = filterDecisions(data.items, decisionProject, decisionQuery);
+    list.replaceChildren(...(shown.length ? shown.map(decisionRow) :
+      [emptyState(t("memory.decisions.noMatchTitle"), t("memory.decisions.noMatch"))]));
+  }
+  const select = el("select", { id: "memory-project", onchange: event => { decisionProject = event.target.value; show(); } },
+    el("option", { value: "", selected: !decisionProject }, t("memory.decisions.allProjects")),
+    data.projects.map(value => el("option", { value, selected: value === decisionProject }, value)));
+  const search = filterBox({ label: t("memory.decisions.search"), value: decisionQuery,
+    onInput: value => { decisionQuery = value; show(); } });
+  search.classList.add("memory-search");
+  show();
+  return [el("div", { class: "memory-tools" },
+    el("label", { class: "memory-filter", for: "memory-project" }, t("memory.decisions.projectFilter"), select), search), list];
+}
+
 function session(data) {
   const current = data.card;
   const nextLabel = t("memory.nextStep");
@@ -130,6 +163,7 @@ function content(name, data, state) {
   if (name === "rules") return rules(data, state);
   if (name === "last_session") return [session(data)];
   if (name === "threads") return threads(data);
+  if (name === "decisions") return decisions(data);
   return [markdown(data.raw)];
 }
 

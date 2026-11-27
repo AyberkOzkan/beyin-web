@@ -1,11 +1,33 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { scopeList, filterRules, indicatorState, memorySize, warningsPreview, sectionFromHash,
+import { scopeList, filterRules, filterDecisions, indicatorState, memorySize, warningsPreview, sectionFromHash,
   sectionHasContent, sectionCount, warningCodes } from "../../beyin_web/static/js/pages/memory-model.js";
 
 const golden = name => JSON.parse(readFileSync(new URL(`../fixtures/golden/${name}.json`, import.meta.url), "utf8"));
 const memory = golden("memory");
+
+test("decisions have their own tab, item count and content state", () => {
+  assert.equal(sectionFromHash("#/hafiza?bolum=kararlar"), "kararlar");
+  assert.equal(sectionCount({ items: [{}, {}] }, "decisions"), 2);
+  assert.equal(sectionCount({ items: [] }, "decisions"), null);
+  assert.equal(sectionCount(undefined, "decisions"), null);
+  assert.equal(sectionHasContent({ items: [{}] }, "decisions"), true);
+  assert.equal(sectionHasContent({ items: [] }, "decisions"), false);
+  assert.equal(sectionHasContent(undefined, "decisions"), false);
+});
+
+test("decisions filter projects exactly and search folded words across text, person and label", () => {
+  const items = [
+    { text: "IŞIK dar kural", label: "atlas: Salon", who: "Ayberk", project: "atlas" },
+    { text: "İkinci karar", label: "genel", who: "Deniz", project: null },
+  ];
+  assert.deepEqual(filterDecisions(items, "atlas", "ışık AYBERK salon"), [items[0]]);
+  assert.deepEqual(filterDecisions(items, "atlas", "Deniz"), []);
+  assert.deepEqual(filterDecisions(items, "", "İKİNCİ deniz"), [items[1]]);
+  assert.deepEqual(filterDecisions(items, "", "   "), items);
+  assert.deepEqual(filterDecisions(), []);
+});
 const health = golden("health");
 const messages = JSON.parse(readFileSync(new URL("../../beyin_web/static/i18n/tr.json", import.meta.url), "utf8"));
 

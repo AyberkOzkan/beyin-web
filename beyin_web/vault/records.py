@@ -19,6 +19,7 @@ MEMORY_ROLES: Mapping[str, str] = MappingProxyType({
     "Last-Session.md": "last_session",
     "Threads.md": "threads",
     "Journal.md": "journal",
+    "Kararlar.md": "decisions",
 })
 
 
