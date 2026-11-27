@@ -63,6 +63,18 @@ MESSAGES = {
 }
 
 
+MESSAGES["tr"].update({
+    "backup_written": "Yedek alındı: {path}",
+    "backup_failed": "Yedek alınamadı: {reason}",
+    "backup_exclusive": "--backup, --install veya --uninstall ile birlikte kullanılamaz.",
+})
+MESSAGES["en"].update({
+    "backup_written": "Backup written: {path}",
+    "backup_failed": "Backup failed: {reason}",
+    "backup_exclusive": "--backup cannot be combined with --install or --uninstall.",
+})
+
+
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="beyin-web")
     parser.add_argument("--vault", type=Path)
@@ -76,6 +88,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--reuse", action="store_true")
     parser.add_argument("--install", action="store_true")
     parser.add_argument("--uninstall", action="store_true")
+    parser.add_argument("--backup", action="store_true")
+    parser.add_argument("--backup-dir", type=Path)
     parser.add_argument(
         "--version", action="version", version=f"beyin-web {__version__}"
     )
@@ -90,6 +104,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         parser.error(text["idle_positive"])
     if args.install and args.uninstall:
         parser.error(text["install_exclusive"])
+    if args.backup and (args.install or args.uninstall):
+        parser.error(text["backup_exclusive"])
     return args
 
 
@@ -240,7 +256,23 @@ def main(argv: Sequence[str] | None = None) -> int:
             beyin_enabled=not args.no_beyin,
             read_only=args.read_only,
             language=args.lang,
+            backup_dir=args.backup_dir,
         )
+        if args.backup:
+            from datetime import datetime
+            from beyin_web.backup import backup_dir, create_backup
+
+            try:
+                item = create_backup(
+                    settings.vault, backup_dir(settings), now=datetime.now().astimezone(),
+                    beyin_version=BeyinRuntime(settings.vault, enabled=settings.beyin_enabled).stamped_version(),
+                )
+            except (OSError, ValueError, RuntimeError) as error:
+                reason = str(error) if str(error) in {"backup_busy", "backup_dir_inside_vault"} else "backup_failed"
+                notify(text["backup_failed"].format(reason=reason))
+                return 2
+            print(text["backup_written"].format(path=backup_dir(settings) / item.file), flush=True)
+            return 0
         running = find_running(settings) if args.reuse else None
         if running is not None:
             address = f"http://127.0.0.1:{running}/"

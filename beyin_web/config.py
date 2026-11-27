@@ -26,6 +26,7 @@ class Settings:
     read_only: bool = False
     language: str = LANGUAGES[0]
     config_dir: Path = field(default_factory=lambda: config_directory())
+    backup_dir: Path | None = None
 
 
 def config_directory(
@@ -98,6 +99,7 @@ def load_settings(
     beyin_enabled: bool = True,
     read_only: bool = False,
     language: str | None = None,
+    backup_dir: Path | None = None,
 ) -> Settings:
     if token_enabled and directory.resolve().is_relative_to(vault.resolve()):
         raise ValueError("config_inside_vault")
@@ -109,6 +111,12 @@ def load_settings(
     ):
         configured_port = 7373
     display_name = config.get("display_name", "")
+    configured_backup = config.get("backup_dir")
+    configured_backup_path = None
+    if isinstance(configured_backup, str) and configured_backup and "\0" not in configured_backup:
+        candidate = Path(configured_backup)
+        if candidate.is_absolute():
+            configured_backup_path = candidate
     return Settings(
         vault=vault,
         config_dir=directory,
@@ -121,4 +129,5 @@ def load_settings(
         beyin_enabled=beyin_enabled and config.get("beyin") is not False,
         read_only=read_only or config.get("read_only") is True,
         language=resolve_language(language, config),
+        backup_dir=backup_dir if backup_dir is not None else configured_backup_path,
     )

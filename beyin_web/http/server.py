@@ -68,6 +68,8 @@ class BeyinHTTPServer(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", settings.port), RequestHandler)
         from beyin_web.http.api import register_api
         self.api = register_api(self)
+        from beyin_web.http.backups import register_backups
+        register_backups(self)
         self.control_patterns.add(r"/api/v1/shutdown")
         self.register_write(r"/api/v1/shutdown", _stop)
 
