@@ -107,7 +107,24 @@ function showStopped() {
     el("h1", {}, t("settings.stopped.title")), el("p", {}, t("settings.stopped.message"))));
 }
 
+let lastBeyinStamp;
+
 function updatePulse(data) {
+  const stamp = data.beyin.stamp;
+  const changed = Boolean(lastBeyinStamp && stamp && lastBeyinStamp !== stamp);
+  if (changed) {
+    const notice = document.getElementById("beyin-update-notice");
+    notice.replaceChildren(
+      icon("refresh-cw"),
+      el("span", { class: "beyin-update-full" }, t("shell.beyinUpdated", { from: lastBeyinStamp, to: stamp })),
+      el("span", { class: "beyin-update-short" }, t("shell.beyinUpdatedShort")),
+      el("button", { type: "button", class: "icon-button", "aria-label": t("action.close"), onclick: () => {
+        lastBeyinStamp = stamp;
+        notice.hidden = true;
+      } }, icon("x")));
+    notice.hidden = false;
+  }
+  lastBeyinStamp = stamp;
   vaultObsidianUri = data.obsidian_uri;
   updateObsidianLink();
   const indicator = document.querySelector(".local-status");
@@ -120,6 +137,8 @@ function updatePulse(data) {
     el("p", { id: "vault-records", "data-count": data.records }, t("shell.recordCount", { count: data.records })),
     el("p", { class: "muted" }, t("shell.lastScan", { time: formatTime(data.scanned_at) })),
     el("small", {}, formatDate(data.scanned_at)));
+  if (changed) document.dispatchEvent(new CustomEvent("beyin:changed", { detail: data }));
+  return changed;
 }
 
 function buildShell(pulse) {
@@ -161,6 +180,7 @@ function buildShell(pulse) {
   document.body.append(drawer.root, settings.root);
   document.getElementById("topbar").replaceChildren(
     el("label", { class: "global-search" }, icon("search"), search, el("kbd", {}, t("shell.searchShortcut"))),
+    el("div", { id: "beyin-update-notice", class: "beyin-update-notice", role: "status", hidden: true }),
     el("div", { class: "topbar-actions" },
       el("button", { type: "button", class: "local-status", "aria-haspopup": "dialog", onclick: drawer.open },
         statusDot("active", t("shell.local")), t("shell.local")),

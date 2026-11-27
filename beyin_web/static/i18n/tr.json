@@ -3,6 +3,8 @@
   "shell.brand": "Beyin",
   "shell.documentTitle": "{page} · Beyin",
   "shell.version": "v{version}",
+  "shell.beyinUpdated": "Beyin {from} → {to} sürümüne güncellendi.",
+  "shell.beyinUpdatedShort": "Beyin güncellendi",
   "shell.plainMode": "Yalın kip",
   "shell.navigation": "Ana menü",
   "shell.skipContent": "İçeriğe geç",

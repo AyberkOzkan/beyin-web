@@ -170,6 +170,12 @@ class API:
         params = {key: values[0] for key, values in query.items()}
         if path in {"pulse", "health"}:
             available = self.server.runtime.available
+            stamp = None
+            if path == "pulse":
+                stamp = self.server.runtime.stamped_version() if available else None
+                if hasattr(self, "_last_beyin_stamp") and self._last_beyin_stamp != stamp:
+                    self.server.runtime.forget_doctor()
+                self._last_beyin_stamp: str | None = stamp
             doctor = self.server.runtime.doctor() if available else None
             health = health_summary(doctor)
             if doctor is not None and not health["installed_version"]:
@@ -190,7 +196,7 @@ class API:
                         "obsidian_uri": obsidian_vault_uri(str(self.server.settings.vault)),
                         "hidden_private": snapshot.hidden_private,
                         "language": self.server.settings.language,
-                        "beyin": {"available": available, "version": health["installed_version"],
+                        "beyin": {"available": available, "stamp": stamp, "version": health["installed_version"],
                                   "up_to_date": health["up_to_date"]}}
             else:
                 models = self._derive(snapshot)

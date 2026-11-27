@@ -88,8 +88,8 @@ export function startPulse({ onPulse = () => {}, onError = () => {} } = {}) {
     try {
       const data = await get("/api/v1/pulse");
       if (stopped || document.hidden) return;
-      onPulse(data);
-      if (generation !== undefined && generation !== data.generation) {
+      const changed = onPulse(data);
+      if (!changed && generation !== undefined && generation !== data.generation) {
         document.dispatchEvent(new CustomEvent("beyin:changed", { detail: data }));
       }
       generation = data.generation;

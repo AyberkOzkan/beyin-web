@@ -67,6 +67,7 @@
   "language": "tr",
   "beyin": {
     "available": true,
+    "stamp": null,
     "version": "0.1.0",
     "up_to_date": true
   }

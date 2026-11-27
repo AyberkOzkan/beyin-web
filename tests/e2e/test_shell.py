@@ -129,6 +129,73 @@ class ShellTests(BrowserTestCase):
         ActionChains(self.driver).send_keys(Keys.ESCAPE).perform()
         self.assertFalse(self.driver.find_element(By.CSS_SELECTOR, ".health-drawer").get_attribute("open"))
 
+    def test_beyin_update_notice_and_refresh(self) -> None:
+        from selenium.webdriver.common.by import By
+        from selenium.webdriver.support.ui import WebDriverWait
+
+        wait = WebDriverWait(self.driver, 15)
+        self.driver.set_window_size(1440, 900)
+        stamp = self.source.snapshot().root / ".beyin-version"
+        stamp.write_text("3.9.0\n", encoding="utf-8")
+        self.open()
+        self.wait_for("#brand-version")
+        self.driver.execute_script("""
+            window.beyinChanges = 0;
+            window.beyinPulses = 0;
+            document.addEventListener("beyin:changed", () => window.beyinChanges++);
+            const originalFetch = window.fetch;
+            window.fetch = async (...args) => {
+                const response = await originalFetch(...args);
+                if (String(args[0]).includes("/api/v1/pulse")) window.beyinPulses++;
+                return response;
+            };
+        """)
+        stamp.write_text("3.10.0\n", encoding="utf-8")
+        notice = self.wait_for("#beyin-update-notice:not([hidden])")
+        self.assertIn("3.9.0", notice.text)
+        self.assertIn("3.10.0", notice.text)
+        self.assertEqual(notice.get_attribute("role"), "status")
+        self.assertEqual(self.driver.execute_script("return window.beyinChanges"), 1)
+        # The narrowest supported width (the other layout tests use it too); below 1200 px the short text shows.
+        self.driver.set_window_size(1024, 844)
+        wait.until(lambda _: self.driver.find_element(By.CSS_SELECTOR, ".beyin-update-short").is_displayed())
+        dimensions = self.driver.execute_script("""
+            const viewport = document.documentElement.clientWidth;
+            const topbar = document.getElementById("topbar");
+            return {
+                viewport,
+                pageWidth: document.documentElement.scrollWidth,
+                children: [...topbar.children].filter(node => !node.hidden).map(node => {
+                    const rect = node.getBoundingClientRect();
+                    return {left: rect.left, right: rect.right};
+                })
+            };
+        """)
+        self.assertLessEqual(dimensions["pageWidth"], dimensions["viewport"] + 1)
+        for bounds in dimensions["children"]:
+            self.assertGreaterEqual(bounds["left"], -1)
+            self.assertLessEqual(bounds["right"], dimensions["viewport"] + 1)
+        self.assertFalse(self.driver.find_element(By.CSS_SELECTOR, ".beyin-update-full").is_displayed())
+        notice.find_element(By.CSS_SELECTOR, "button").click()
+        wait.until(lambda _: not notice.is_displayed())
+        pulses = self.driver.execute_script("return window.beyinPulses")
+        wait.until(lambda _: self.driver.execute_script("return window.beyinPulses") > pulses)
+        self.assertFalse(notice.is_displayed())
+        self.assertEqual(self.driver.execute_script("return window.beyinChanges"), 1)
+        self.driver.set_window_size(1440, 900)
+        stamp.write_text("3.11.0\n", encoding="utf-8")
+        notice = self.wait_for("#beyin-update-notice:not([hidden])")
+        self.assertIn("3.10.0", notice.text)
+        self.assertIn("3.11.0", notice.text)
+        self.assertEqual(self.driver.execute_script("return window.beyinChanges"), 2)
+        pulses = self.driver.execute_script("return window.beyinPulses")
+        wait.until(lambda _: self.driver.execute_script("return window.beyinPulses") > pulses)
+        self.assertEqual(self.driver.execute_script("return window.beyinChanges"), 2)
+        console_errors = [entry for entry in self.driver.get_log("browser")
+                          if entry["level"] == "SEVERE"
+                          or "content security policy" in entry["message"].lower()]
+        self.assertEqual(console_errors, [])
+
     def test_vault_status_uses_pulse(self) -> None:
         self.open()
         records = self.wait_for("#vault-records")

@@ -3,6 +3,8 @@
   "shell.brand": "Beyin",
   "shell.documentTitle": "{page} · Beyin",
   "shell.version": "v{version}",
+  "shell.beyinUpdated": "Beyin was updated from {from} to {to}.",
+  "shell.beyinUpdatedShort": "Beyin updated",
   "shell.plainMode": "Plain mode",
   "shell.navigation": "Main menu",
   "shell.skipContent": "Skip to content",

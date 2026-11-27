@@ -323,6 +323,46 @@ class APITests(unittest.TestCase):
             normalize({**payload, "obsidian_uri": obsidian_uri("/elsewhere", payload["path"])}, self.vault)
         self.assertEqual(payload["obsidian_uri"], obsidian_uri(str(self.vault), payload["path"]))
 
+    def test_pulse_stamp_refreshes_cached_doctor(self) -> None:
+        from types import SimpleNamespace
+
+        runtime = self.server.runtime
+        doctor = runtime.doctor()
+        stamp = self.vault / ".beyin-version"
+        stamp.write_text("3.9.0\n", encoding="utf-8")
+        runtime.forget_doctor()
+
+        def run_doctor(*args: object) -> dict[str, object]:
+            return {**doctor, "updates": {**doctor["updates"],
+                    "current_version": runtime.stamped_version(),
+                    "status": doctor["updates"]["status"] if runtime.stamped_version() == "3.9.0" else "outdated"}}
+
+        with patch.object(runtime, "_run", side_effect=run_doctor) as run, \
+                patch.object(runtime, "forget_doctor", wraps=runtime.forget_doctor) as forget, \
+                patch("beyin_web.runtime.beyin_cli.time", SimpleNamespace(monotonic=lambda: 100.0)):
+            first = self.payload("/pulse")["beyin"]
+            self.assertEqual(first["stamp"], "3.9.0")
+            self.assertEqual(first["version"], "3.9.0")
+            self.assertEqual(self.payload("/pulse")["beyin"], first)
+            self.assertEqual(run.call_count, 1)
+            forget.assert_not_called()
+            stamp.write_text("3.10.0\n", encoding="utf-8")
+            changed = self.payload("/pulse")["beyin"]
+            self.assertEqual(changed["stamp"], "3.10.0")
+            self.assertEqual(changed["version"], "3.10.0")
+            self.assertNotEqual(changed["up_to_date"], first["up_to_date"])
+            self.assertEqual(run.call_count, 2)
+            forget.assert_called_once_with()
+            self.assertEqual(self.payload("/pulse")["beyin"], changed)
+            self.assertEqual(run.call_count, 2)
+
+    def test_pulse_without_beyin_has_no_stamp(self) -> None:
+        (self.vault / ".beyin-version").write_text("3.9.0\n", encoding="utf-8")
+        with patch.object(self.server.runtime, "enabled", False):
+            beyin = self.payload("/pulse")["beyin"]
+        self.assertFalse(beyin["available"])
+        self.assertIsNone(beyin["stamp"])
+
     def test_pulse_vault_name_and_server_drawings(self) -> None:
         payload = self.payload("/pulse")
         self.assertEqual(payload["obsidian_uri"], obsidian_vault_uri(str(self.server.settings.vault)))

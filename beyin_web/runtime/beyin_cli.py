@@ -61,6 +61,11 @@ class BeyinRuntime:
             self._doctor_at = time.monotonic()
             return self._doctor_result
 
+    def forget_doctor(self) -> None:
+        with self._lock:
+            self._doctor_result = None
+            self._doctor_at = None
+
     def stamped_version(self) -> str | None:
         """The version Beyin's installer wrote into the vault (.beyin-version).
 

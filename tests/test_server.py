@@ -95,7 +95,7 @@ class ServerTests(ServerCase):
         self.assertEqual(payload["generation"], snapshot.generation)
         self.assertEqual(payload["records"], len(snapshot.records))
         self.assertEqual(payload["hidden_private"], snapshot.hidden_private)
-        self.assertEqual(payload["beyin"], {"available": False, "version": None, "up_to_date": None})
+        self.assertEqual(payload["beyin"], {"available": False, "stamp": None, "version": None, "up_to_date": None})
         self.assertNotIn("Gizli", body.decode("utf-8"))
         for validator in (headers["ETag"], f'W/{headers["ETag"]}', f'"other", {headers["ETag"]}', "*"):
             with self.subTest(validator=validator):
@@ -119,7 +119,7 @@ class ServerTests(ServerCase):
                 status, _, body = self.request("/api/v1/pulse")
                 self.assertEqual(status, 200)
                 self.assertEqual(json.loads(body)["beyin"], {
-                    "available": True, "version": "0.1.0", "up_to_date": True,
+                    "available": True, "stamp": None, "version": "0.1.0", "up_to_date": True,
                 })
         self.assertEqual(log.read_text(encoding="utf-8").splitlines(), ['["doctor"]'])
 
@@ -162,7 +162,7 @@ class ServerTests(ServerCase):
         with patch.dict(os.environ, {"FAKE_BEYIN_MODE": "badjson"}):
             status, _, body = self.request("/api/v1/pulse")
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body)["beyin"], {"available": True, "version": None, "up_to_date": None})
+        self.assertEqual(json.loads(body)["beyin"], {"available": True, "stamp": None, "version": None, "up_to_date": None})
 
     def test_index_fallback_and_unknown_api(self) -> None:
         for path in ("/", "/unknown/page?query=secret", "/apiary"):
