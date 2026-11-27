@@ -14,7 +14,7 @@ from typing import Protocol, TypeVar
 
 from beyin_web.vault.frontmatter import declares_private, parse_frontmatter
 from beyin_web.vault.records import (
-    Record, _memory_role, _normalize_path, build_record, receipt_ref_index, with_receipt_titles,
+    Record, _memory_role, _normalize_path, _ref_key, build_record, receipt_ref_index, with_receipt_titles,
 )
 from beyin_web.vault.sensitive import sensitive_path
 
@@ -89,7 +89,7 @@ def _hidden_receipts(cache: Mapping[str, _CachedFile]) -> set[str]:
             continue
         for ref in refs:
             if isinstance(ref, str):
-                resolved = paths.get(_normalize_path(ref))
+                resolved = paths.get(_ref_key(ref))
                 if resolved is not None:
                     dependents.setdefault(resolved, set()).add(relative)
     hidden = {relative for relative, cached in cache.items() if cached.hidden}
@@ -208,7 +208,7 @@ class MarkdownSource:
         except OSError:
             return _CachedFile(signature, None, False, ("unreadable",))
         meta, body, parse_warning = parse_frontmatter(text)
-        if parse_warning and "visibility" not in meta and declares_private(text):
+        if "visibility" not in meta and declares_private(text):
             return _CachedFile(signature, None, True, ())
         record, record_warning = build_record(
             relative, meta, body, datetime.fromtimestamp(stat.st_mtime, timezone.utc), companion,

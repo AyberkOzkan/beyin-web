@@ -58,6 +58,78 @@ class APITests(unittest.TestCase):
             self.assertNotIn("GIZLI-SIZINTI-ISARETI", json.dumps(self.payload("/records/" + rid)))
         self.assertNotIn("GIZLI-SIZINTI-ISARETI", json.dumps(self.payload("/graph?receipts=1&unresolved=1")))
 
+    def test_health_hides_sensitive_or_missing_memory_directory(self) -> None:
+        from unittest.mock import patch
+
+        from beyin_web.vault.scan import MarkdownSource
+
+        marker = "GIZLI-SIZINTI-ISARETI"
+        directory = "private-memory"
+        folder = self.vault / directory
+        folder.mkdir()
+        (folder / f"{marker}.md").write_text("# Memory\n", encoding="utf-8")
+        snapshot = MarkdownSource(self.vault, companion_dir=directory).snapshot()
+        for reported_dir in (directory, str(folder), None):
+            with self.subTest(directory=reported_dir):
+                doctor = {"updates": {"current_version": "test"}, "companion_hygiene": {
+                    "directory": reported_dir, "files": {f"{marker}.md": {"chars": 123}},
+                }}
+                with patch.object(self.server, "runtime") as runtime, \
+                        patch.object(self.server.source, "snapshot", return_value=snapshot):
+                    runtime.available = True
+                    runtime.doctor.return_value = doctor
+                    payload = self.payload("/health")
+                self.assertIsNone(payload["health_summary"]["memory_files"])
+                self.assertIsNone(payload["health_summary"]["companion_dir"])
+                self.assertNotIn(marker, json.dumps(payload))
+
+    def test_health_keeps_visible_memory_files_and_filters_hidden_or_absent_ones(self) -> None:
+        from unittest.mock import patch
+
+        from beyin_web.vault.scan import MarkdownSource
+
+        marker = "GIZLI-SIZINTI-ISARETI"
+        directory = "visible-memory"
+        folder = self.vault / directory
+        folder.mkdir()
+        (folder / "Core.md").write_text("# Visible\n", encoding="utf-8")
+        (folder / f"{marker}.md").write_text("---\nvisibility: private\n---\nHidden\n", encoding="utf-8")
+        snapshot = MarkdownSource(self.vault, companion_dir=directory).snapshot()
+        for reported_dir in (directory, str(folder)):
+            with self.subTest(directory=reported_dir):
+                doctor = {"updates": {"current_version": "test"}, "companion_hygiene": {
+                    "directory": reported_dir, "files": {
+                        "Core.md": {"chars": 10, "limit": 100, "over_limit": False},
+                        f"{marker}.md": {"chars": 123}, f"{marker}-missing.md": {"chars": 456},
+                    },
+                }}
+                with patch.object(self.server, "runtime") as runtime, \
+                        patch.object(self.server.source, "snapshot", return_value=snapshot):
+                    runtime.available = True
+                    runtime.doctor.return_value = doctor
+                    payload = self.payload("/health")
+                self.assertEqual(payload["health_summary"]["companion_dir"], directory)
+                self.assertEqual(payload["health_summary"]["memory_files"], {
+                    "Core.md": {"chars": 10, "limit": 100, "over_limit": False},
+                })
+                self.assertNotIn(marker, json.dumps(payload))
+
+    def test_invalid_session_card_does_not_break_journal_day(self) -> None:
+        from unittest.mock import patch
+
+        from beyin_web.vault.scan import MarkdownSource
+
+        directory = "visible-memory"
+        folder = self.vault / directory
+        folder.mkdir()
+        (folder / "Last-Session.md").write_text(
+            "## 2026-02-30 · a: b\n- **Not:** Invalid\n"
+            "## 2026-02-28 · Valid\n- **Not:** Kept\n", encoding="utf-8",
+        )
+        snapshot = MarkdownSource(self.vault, companion_dir=directory).snapshot()
+        with patch.object(self.server.source, "snapshot", return_value=snapshot):
+            self.payload("/journal/days/2026-02-28")
+
     def home_since(self, at: datetime) -> dict[str, object]:
         return self.payload("/home?since=" + quote(at.isoformat()))["since"]
 

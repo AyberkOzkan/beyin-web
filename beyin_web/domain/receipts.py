@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 
 from beyin_web.domain.tasks import _text
-from beyin_web.vault.records import classify, receipt_project, receipt_ref_index, receipt_summary
+from beyin_web.vault.records import _ref_key, classify, receipt_project, receipt_ref_index, receipt_summary
 from beyin_web.vault.scan import VaultSnapshot
 
 
@@ -23,10 +22,6 @@ class Receipt:
     learned: str | None
     projects: tuple[str, ...]
     project_inferred: bool
-
-
-def _path_key(value: str) -> str:
-    return unicodedata.normalize("NFC", value.replace("\\", "/"))
 
 
 def build_receipts(
@@ -59,7 +54,7 @@ def build_receipts(
         ref_rids: list[str] = []
         projects: set[str] = set()
         for ref in refs:
-            path = paths.get(_path_key(ref))
+            path = paths.get(_ref_key(ref))
             if path is None:
                 continue
             resolved = by_path[path]

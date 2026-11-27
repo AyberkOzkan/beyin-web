@@ -4,6 +4,7 @@ import re
 import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import date as Date
 
 from beyin_web.vault.scan import VaultSnapshot
 
@@ -189,9 +190,16 @@ def _card_heading(title: str) -> tuple[str, str, str, str] | None:
     date = _CARD_DATE.fullmatch(parts[0])
     if date is None or len(parts) < 2:
         return None
+    try:
+        Date.fromisoformat(date[1])
+    except ValueError:
+        return None
+    time = date[2] or ""
+    if time and not (0 <= int(time[:2]) <= 23 and 0 <= int(time[3:]) <= 59):
+        time = ""
     session = parts.pop() if len(parts) > 2 and _SESSION.fullmatch(parts[-1]) else ""
     label = " · ".join(parts[1:]).strip()
-    return (date[1], date[2] or "", label, session) if label else None
+    return (date[1], time, label, session) if label else None
 
 
 def _decisions(heading: tuple[str, str, str, str], items: LabelledItems,

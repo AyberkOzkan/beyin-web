@@ -123,8 +123,15 @@ def _yaml(block: str) -> tuple[dict[str, object], str | None]:
             continue
         if line[0].isspace() or re.match(r"^-(?:\s|$)", line) or ":" not in line:
             raise ValueError("Expected a top-level key")
-        key, value = line.split(":", 1)
-        key = key.strip()
+        if line.startswith(('"', "'")):
+            quoted = re.fullmatch(r'''("(?:\\.|[^"\\])*"|'(?:''|[^'])*')\s*:(.*)''', line)
+            if quoted is None:
+                raise ValueError("Expected a top-level key")
+            key, value = quoted.groups()
+            key = key[1:-1].replace(r'\"', '"') if key[0] == '"' else key[1:-1].replace("''", "'")
+        else:
+            key, value = line.split(":", 1)
+            key = key.strip()
         if not key:
             raise ValueError("Empty key")
         children: list[str] = []
@@ -151,7 +158,7 @@ def declares_private(text: str) -> bool:
     if not lines or lines[0] != "---":
         return False
     closing = next((index for index in range(1, len(lines)) if lines[index] == "---"), None)
-    end = closing if closing is not None else 200
+    end = closing if closing is not None else len(lines)
     declaration = re.compile(
         r'''(?:^|[{,])\s*(?:"visibility"|'visibility'|visibility)\s*:\s*'''
         r'''["']?private\b''',

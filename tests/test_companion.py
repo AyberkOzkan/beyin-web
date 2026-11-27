@@ -250,6 +250,25 @@ visibility: private
 
 
 class CompanionParserTests(unittest.TestCase):
+    def test_invalid_card_dates_are_skipped(self) -> None:
+        for invalid in ("2026-02-30", "2026-13-01", "2026-00-01", "0000-01-01", "2025-02-29"):
+            with self.subTest(invalid=invalid):
+                cards = parse_last_session(
+                    f"## {invalid} · a: b\n- **Not:** Invalid\n"
+                    "## 2026-02-28 · Valid\n- **Not:** Kept\n"
+                )
+                self.assertEqual([(card.date, card.label) for card in cards], [("2026-02-28", "Valid")])
+
+    def test_invalid_card_times_are_empty(self) -> None:
+        for time in ("24:00", "23:60", "99:99"):
+            with self.subTest(time=time):
+                cards = parse_last_session(f"## 2026-02-28 {time} · Valid\n")
+                self.assertEqual([(card.date, card.time, card.label) for card in cards],
+                                 [("2026-02-28", "", "Valid")])
+        for time in ("00:00", "23:59"):
+            with self.subTest(time=time):
+                self.assertEqual(parse_last_session(f"## 2024-02-29 {time} · Leap day\n")[0].time, time)
+
     def test_thread_section_aliases(self) -> None:
         for active in ("Active Threads", "Aktif Konular", "Açık Konular"):
             for closed in ("Closed Threads", "Kapanan", "Kapalı Konular"):

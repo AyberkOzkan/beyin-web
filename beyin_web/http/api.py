@@ -27,6 +27,7 @@ from beyin_web.vault.companion import Companion, SessionCard, load_companion
 from beyin_web.vault.links import LinkIndex, build_links, without_code
 from beyin_web.vault.records import Record, classify, make_rid
 from beyin_web.vault.scan import VaultSnapshot
+from beyin_web.vault.sensitive import sensitive_path
 from beyin_web.vault.writer import VaultWriter, WriteConflict
 
 if TYPE_CHECKING:
@@ -199,6 +200,16 @@ class API:
                         "beyin": {"available": available, "stamp": stamp, "version": health["installed_version"],
                                   "up_to_date": health["up_to_date"]}}
             else:
+                companion_dir = health.get("companion_dir")
+                if companion_dir is None or sensitive_path(companion_dir + "/x.md"):
+                    health["memory_files"] = None
+                    health["companion_dir"] = None
+                elif isinstance(health.get("memory_files"), dict):
+                    visible_paths = {record.path for record in snapshot.records.values()}
+                    health["memory_files"] = {
+                        name: details for name, details in health["memory_files"].items()
+                        if f"{companion_dir}/{name}" in visible_paths
+                    }
                 models = self._derive(snapshot)
                 data = {"health_summary": health, "warnings": _warnings(snapshot.warnings + models.warnings),
                         "hidden_private": snapshot.hidden_private, "records": len(snapshot.records),

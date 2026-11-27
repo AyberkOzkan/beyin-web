@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from beyin_web.domain.receipts import build_receipts
-from beyin_web.vault.records import make_rid, receipt_summary, receipt_title
+from beyin_web.vault.records import _normalize_path, _ref_key, make_rid, receipt_ref_index, receipt_summary, receipt_title
 from beyin_web.vault.scan import MarkdownSource
 from tests.support import make_vault
 
@@ -75,7 +75,8 @@ class ReceiptTests(unittest.TestCase):
     def test_refs_resolve_full_extensionless_and_basename_paths(self) -> None:
         base = self.snapshot.records[self.rids[1]]
         for ref in ("notes/Çınar Projesi.md", "notes/Çınar Projesi", "Çınar Projesi.md", "Çınar Projesi",
-                    "notes\\Çınar Projesi.md", unicodedata.normalize("NFD", "notes/Çınar Projesi.md")):
+                    "notes\\Çınar Projesi.md", unicodedata.normalize("NFD", "notes/Çınar Projesi.md"),
+                    "./notes/Çınar Projesi.md", "notes/./Çınar Projesi.md", "NOTES/Çınar Projesi.md"):
             with self.subTest(ref=ref):
                 record = replace(base, meta={**base.meta, "refs": [ref]}, body="Summary")
                 receipts, _ = build_receipts(replace(self.snapshot, records={**self.snapshot.records, base.rid: record}), ())
@@ -84,6 +85,38 @@ class ReceiptTests(unittest.TestCase):
                 self.assertEqual(receipt.ref_rids, (make_rid("notes/Çınar Projesi.md"),))
                 self.assertEqual(receipt.projects, ("cinar",))
                 self.assertFalse(receipt.project_inferred)
+
+    def test_private_source_hides_receipts_with_equivalent_refs(self) -> None:
+        marker = "GIZLI-SIZINTI-ISARETI"
+        relative = "notes/secret.md"
+        (self.vault / relative).write_text("---\nvisibility: private\n---\nHidden\n", encoding="utf-8")
+        baseline = MarkdownSource(self.vault).snapshot()
+        refs = ("notes/./secret.md", "./notes/secret.md", "Notes/Secret.md", r"Notes\.\Secret.md")
+        for index, ref in enumerate(refs):
+            receipt_path = f"receipts/{marker}-{index}.md"
+            (self.vault / receipt_path).write_text(
+                '---\nkind: receipt\ncreated_at: 2026-01-12T12:00:00Z\nrefs: ["'
+                + ref.replace("\\", "\\\\") + f'"]\n---\n{marker}\n', encoding="utf-8",
+            )
+        snapshot = MarkdownSource(self.vault).snapshot()
+        self.assertEqual(set(snapshot.records), set(baseline.records))
+        self.assertEqual(snapshot.hidden_private, baseline.hidden_private + len(refs))
+        self.assertEqual(snapshot.warnings, baseline.warnings)
+        self.assertNotIn(marker, repr(snapshot))
+
+    def test_normalized_ref_index_preserves_actual_paths(self) -> None:
+        actual = "Notes/Çınar Projesi.md"
+        index = receipt_ref_index([actual])
+        self.assertEqual(_normalize_path("./Notes/./Çınar Projesi.md"), actual)
+        self.assertEqual(_ref_key(actual), "notes/çınar projesi.md")
+        for ref in ("./NOTES/Çınar Projesi.md", "Notes/./Çınar Projesi.md", "notes/temp/../Çınar Projesi.md",
+                    unicodedata.normalize("NFD", actual), r"Notes\Çınar Projesi.md"):
+            with self.subTest(ref=ref):
+                self.assertEqual(index[_ref_key(ref)], actual)
+        for ref in ("../Notes/Secret.md", "Notes/../../Secret.md"):
+            with self.subTest(ref=ref):
+                self.assertEqual(_normalize_path(ref), ref)
+                self.assertEqual(_ref_key(ref), ref.casefold())
 
     def test_refs_win_over_prefix_and_deduplicate_projects(self) -> None:
         base = self.snapshot.records[self.rids[1]]

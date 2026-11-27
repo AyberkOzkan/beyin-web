@@ -406,6 +406,33 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(snapshot.records[make_rid("notes/duplicate.md")].visibility, "public")
         self.assertIn("frontmatter_partial: notes/duplicate.md", snapshot.warnings)
 
+    def test_private_declarations_without_parse_warnings_are_hidden(self) -> None:
+        marker = "GIZLI-SIZINTI-ISARETI"
+        before = self.source.snapshot()
+        for index, declaration in enumerate(('"visibility": private', "'visibility': private", "VISIBILITY: private")):
+            self.write(f"notes/{marker}-{index}.md", f"---\n{declaration}\ntitle: x\n---\n{marker}\n")
+        snapshot = self.source.snapshot()
+        self.assertEqual(snapshot.hidden_private, before.hidden_private + 3)
+        self.assertEqual(set(snapshot.records), set(before.records))
+        self.assertEqual(snapshot.warnings, before.warnings)
+        self.assertNotIn(marker, repr(snapshot))
+
+    def test_private_declaration_after_two_hundred_unclosed_lines_is_hidden(self) -> None:
+        marker = "GIZLI-SIZINTI-ISARETI"
+        before = self.source.snapshot()
+        self.write(f"notes/{marker}.md", "---\n" + "# filler\n" * 250 + f"visibility: private\n{marker}\n")
+        snapshot = self.source.snapshot()
+        self.assertEqual(snapshot.hidden_private, before.hidden_private + 1)
+        self.assertEqual(set(snapshot.records), set(before.records))
+        self.assertEqual(snapshot.warnings, before.warnings)
+        self.assertNotIn(marker, repr(snapshot))
+
+    def test_body_private_declaration_does_not_hide_public_note(self) -> None:
+        relative = "notes/public-declaration.md"
+        self.write(relative, "---\ntitle: Public\n---\nvisibility: private\n")
+        snapshot = self.source.snapshot()
+        self.assertIn(make_rid(relative), snapshot.records)
+
     def test_partial_frontmatter_warnings_include_public_paths_only(self) -> None:
         marker = "GIZLI-SIZINTI-ISARETI"
         self.write("notes/partial.md", '---\nkind: task\nproject: atlas\nunsupported: "unclosed\n---\n# Task\n')

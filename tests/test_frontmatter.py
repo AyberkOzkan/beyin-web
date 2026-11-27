@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from beyin_web.vault.frontmatter import declares_private, parse_frontmatter
+from beyin_web.vault.frontmatter import _yaml, declares_private, parse_frontmatter
 from tests.support import make_vault
 
 
@@ -56,6 +56,27 @@ class FrontmatterTests(unittest.TestCase):
                 self.assertEqual(parse_frontmatter(text), ({}, text, None))
         text = "Önsöz\n---\ntitle: geç\n---\n"
         self.assertEqual(self.parse_text(text), ({}, text, None))
+
+    def test_quoted_yaml_keys(self) -> None:
+        for key, expected in (
+            ('"visibility"', "visibility"),
+            ("'visibility'", "visibility"),
+            ('"a b"', "a b"),
+            (r'"a \"b\""', 'a "b"'),
+        ):
+            with self.subTest(key=key):
+                meta, body, warning = self.parse_text(f"---\n{key}: private\ntitle: x\n---\nBody\n")
+                self.assertEqual(meta, {expected: "private", "title": "x"})
+                self.assertEqual(body, "Body\n")
+                self.assertIsNone(warning)
+
+    def test_unclosed_quoted_yaml_key_is_invalid(self) -> None:
+        for key in ('"visibility', "'visibility"):
+            with self.subTest(key=key):
+                with self.assertRaisesRegex(ValueError, "^Expected a top-level key$"):
+                    _yaml(f"{key}: x")
+                text = f"---\n{key}: x\n---\nBody\n"
+                self.assertEqual(self.parse_text(text), ({}, text, "frontmatter_invalid"))
 
     def test_scalar_types_and_comments(self) -> None:
         meta, body, warning = self.parse_text(
@@ -154,7 +175,8 @@ class FrontmatterTests(unittest.TestCase):
 
     def test_declares_private_boundaries(self) -> None:
         self.assertTrue(self.declares_text("---\n" + "# filler\n" * 198 + "visibility: private\n"))
-        self.assertFalse(self.declares_text("---\n" + "# filler\n" * 199 + "visibility: private\n"))
+        self.assertTrue(self.declares_text("---\n" + "# filler\n" * 199 + "visibility: private\n"))
+        self.assertTrue(self.declares_text("---\n" + "# filler\n" * 250 + "visibility: private\n"))
         self.assertTrue(self.declares_text("---\n" + "# filler\n" * 250 + "visibility: private\n---\nBody\n"))
         for text in (
             "visibility: private\n", "\ufeff# Note\n---\nvisibility: private\n---\n",

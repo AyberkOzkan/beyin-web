@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import posixpath
 import re
 import unicodedata
 from collections.abc import Iterable, Mapping
@@ -24,7 +25,16 @@ MEMORY_ROLES: Mapping[str, str] = MappingProxyType({
 
 
 def _normalize_path(value: str) -> str:
-    return unicodedata.normalize("NFC", value.replace("\\", "/"))
+    path = unicodedata.normalize("NFC", value.replace("\\", "/"))
+    normalized = posixpath.normpath(path)
+    if normalized != ".." and not normalized.startswith("../"):
+        path = normalized
+    return path
+
+
+def _ref_key(value: str) -> str:
+    # Case folding may match distinct Linux files; extra hiding is acceptable for privacy.
+    return _normalize_path(value).casefold()
 
 
 def receipt_ref_index(paths: Iterable[str]) -> dict[str, str]:
@@ -32,12 +42,12 @@ def receipt_ref_index(paths: Iterable[str]) -> dict[str, str]:
     result: dict[str, str] = {}
     # Full paths take precedence over basename aliases, including root-level notes.
     for path in ordered:
-        key = _normalize_path(path)
+        key = _ref_key(path)
         result.setdefault(key, path)
         if key.lower().endswith(".md"):
             result.setdefault(key[:-3], path)
     for path in ordered:
-        name = PurePosixPath(_normalize_path(path)).name
+        name = PurePosixPath(_ref_key(path)).name
         result.setdefault(name, path)
         if name.lower().endswith(".md"):
             result.setdefault(name[:-3], path)
