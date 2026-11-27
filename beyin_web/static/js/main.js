@@ -21,7 +21,9 @@ import * as search from "./pages/search.js";
 import * as memory from "./pages/memory.js";
 import * as reports from "./pages/reports.js";
 import * as goals from "./pages/goals.js";
+import { quickJump } from "./components/quick-jump.js";
 
+let jump;
 const navigation = [
   ["home", "#/", "house"], ["projects", "#/projeler", "folder-kanban"], ["goals", "#/hedefler", "target"],
   ["knowledge", "#/bilgi", "book-open"], ["journal", "#/gunlukler", "calendar-days"],
@@ -96,6 +98,7 @@ function showLogin() {
 }
 
 function showStopped() {
+  jump?.close();
   // The same halt as a lost session: no routing, no polling, nothing left to click.
   unauthorized = true;
   stopPulse();
@@ -177,7 +180,8 @@ function buildShell(pulse) {
   });
   drawer = healthDrawer();
   settings = settingsDrawer({ language, onStopped: showStopped });
-  document.body.append(drawer.root, settings.root);
+  jump = quickJump({ pages: navigation.map(([page, href, icon]) => ({ title: t(`page.${page}.title`), href, icon })) });
+  document.body.append(drawer.root, settings.root, jump.root);
   document.getElementById("topbar").replaceChildren(
     el("label", { class: "global-search" }, icon("search"), search, el("kbd", {}, t("shell.searchShortcut"))),
     el("div", { id: "beyin-update-notice", class: "beyin-update-notice", role: "status", hidden: true }),
@@ -188,10 +192,14 @@ function buildShell(pulse) {
       title: t("shell.settings"), onclick: settings.open }, icon("settings"))));
   document.getElementById("vault-status").replaceChildren(skeleton(2));
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape") { drawer.close(); settings.close(); return; }
+    if (event.key === "Escape") { drawer.close(); settings.close(); jump.close(); return; }
     const target = event.target;
     const typing = target instanceof Element && (target.closest("input, textarea, select") || target.isContentEditable);
-    if ((event.ctrlKey && event.key.toLowerCase() === "k") || (event.key === "/" && !typing && !event.ctrlKey && !event.altKey && !event.metaKey)) {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      if (drawer.root.open || settings.root.open || unauthorized) return;
+      jump.toggle();
+    } else if (event.key === "/" && !typing && !event.ctrlKey && !event.altKey && !event.metaKey) {
       if (drawer.root.open || settings.root.open || unauthorized) return;
       event.preventDefault();
       search.focus();

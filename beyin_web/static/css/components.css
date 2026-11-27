@@ -73,3 +73,14 @@ a.button { color: var(--ink); text-decoration: none; }
 .swatch-amber { background: var(--amber); }
 .swatch-blue { background: var(--blue); }
 .swatch-red { background: var(--red); }
+
+.quick-jump { position: fixed; inset: 15vh 0 auto; margin: 0 auto; box-sizing: border-box; width: min(560px, calc(100vw - 32px)); max-width: calc(100vw - 32px); max-height: 75vh; padding: 16px; border: 1px solid var(--line); background: var(--card); color: var(--ink); overflow: auto; }
+.quick-jump::backdrop { background: rgb(30 36 34 / 16%); }
+.quick-jump-heading { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.quick-jump input { display: block; box-sizing: border-box; width: 100%; min-width: 0; margin-bottom: 12px; }
+.quick-jump-row { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 4px; cursor: pointer; }
+.quick-jump-row[aria-selected="true"] { background: color-mix(in srgb, var(--line) 45%, var(--card)); }
+.quick-jump-row svg { flex-shrink: 0; }
+.quick-jump-label { min-width: 0; overflow-wrap: anywhere; }
+.quick-jump-kind { margin-left: auto; flex-shrink: 0; font-size: .85em; color: var(--ink-soft); }
+.quick-jump-message { padding: 10px; color: var(--ink-soft); }
