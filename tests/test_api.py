@@ -101,6 +101,39 @@ class APITests(unittest.TestCase):
         self.assertEqual(window["receipts"]["items"][0], project_receipt)
         summary = {key: self.payload("/records/" + note_rid)[key] for key in window["changed"]["items"][0]}
         self.assertEqual(window["changed"]["items"][0], summary)
+        self.assertEqual(window["unreceipted"], {"total": 0, "items": []})
+
+    def test_home_since_unreceipted_excludes_only_mentions_in_the_window(self) -> None:
+        at = NOW - timedelta(minutes=15)
+        note = self.vault / "notes/atlas.md"
+        mentioned = self.since_file("notes/atlas.md", note.read_text(encoding="utf-8") + "\nUpdated.\n",
+                                    at + timedelta(minutes=1))
+        silent = self.since_file("notes/since-silent.md", "# Silent change\n", at + timedelta(minutes=2))
+        self.since_receipt("old-mention", at - timedelta(seconds=1))
+        before = self.home_since(at)
+        self.assertEqual(before["unreceipted"], before["changed"])
+        self.assertEqual([item["rid"] for item in before["unreceipted"]["items"]], [silent, mentioned])
+        self.since_receipt("new-mention", at + timedelta(minutes=3))
+        after = self.home_since(at)
+        self.assertEqual(after["changed"], before["changed"])
+        self.assertEqual(after["unreceipted"], {"total": 1, "items": [before["changed"]["items"][0]]})
+
+    def test_home_since_unreceipted_uses_receipts_beyond_the_item_limit(self) -> None:
+        at = NOW - timedelta(minutes=15)
+        note = self.vault / "notes/atlas.md"
+        mentioned = self.since_file("notes/atlas.md", note.read_text(encoding="utf-8") + "\nUpdated.\n",
+                                    at + timedelta(seconds=1))
+        oldest = self.since_receipt("oldest-mention", at + timedelta(seconds=1))
+        for index in range(10):
+            timestamp = at + timedelta(seconds=index + 2)
+            self.since_file(f"receipts/since-unrelated-{index}.md",
+                            f'---\nkind: receipt\ncreated_at: "{timestamp.isoformat()}"\n---\nUnrelated work.\n',
+                            NOW - timedelta(days=40))
+        window = self.home_since(at)
+        self.assertEqual(window["receipts"]["total"], 11)
+        self.assertNotIn(oldest, [item["rid"] for item in window["receipts"]["items"]])
+        self.assertEqual([item["rid"] for item in window["changed"]["items"]], [mentioned])
+        self.assertEqual(window["unreceipted"], {"total": 0, "items": []})
 
     def test_home_since_totals_sorting_and_ten_item_limit(self) -> None:
         at = NOW - timedelta(minutes=15)
@@ -110,7 +143,7 @@ class APITests(unittest.TestCase):
             notes.append(self.since_file(f"notes/since-{index:02}.md", f"# Change {index}\n", timestamp))
             receipts.append(self.since_receipt(str(index), timestamp))
         window = self.home_since(at)
-        for key, rids in (("receipts", receipts), ("changed", notes)):
+        for key, rids in (("receipts", receipts), ("changed", notes), ("unreceipted", notes)):
             self.assertEqual(window[key]["total"], 12)
             self.assertEqual([item["rid"] for item in window[key]["items"]], list(reversed(rids))[:10])
 
@@ -144,7 +177,8 @@ class APITests(unittest.TestCase):
         self.since_receipt("future", at + timedelta(hours=1))
         window = self.home_since(at)
         self.assertEqual(window, {"at": at.isoformat(), "clamped": False,
-                                  "receipts": {"total": 0, "items": []}, "changed": {"total": 0, "items": []}})
+                                  "receipts": {"total": 0, "items": []}, "changed": {"total": 0, "items": []},
+                                  "unreceipted": {"total": 0, "items": []}})
 
     def test_home_since_validates_timezone_and_parameters(self) -> None:
         for raw in ("", "garbage", "2026-01-12", "2026-01-12T12:00:00", "2026-13-12T12:00:00Z",

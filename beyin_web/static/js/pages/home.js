@@ -76,21 +76,24 @@ function recent(data) {
 }
 
 function sinceColumns(data) {
-  const columns = ["receipts", "changed"].map(key => {
+  const keys = ["receipts", "changed"];
+  if (data.unreceipted?.total > 0) keys.push("unreceipted");
+  const columns = keys.map(key => {
     const group = data[key];
     const items = group.items.map(item => key === "receipts" ?
       row(`#/gunlukler/${item.time.slice(0, 10)}`, firstSentence(item.summary), "", "scroll-text",
         el("time", { datetime: item.time, class: "muted" }, formatTime(item.time))) :
       row(`#/not/${encodeURIComponent(item.rid)}`, item.title,
-        badge(item.kind === "fact" ? "knowledge" : item.kind), "file-text",
+        badge(item.kind === "fact" ? "knowledge" : item.kind), key === "unreceipted" ? "eye-off" : "file-text",
         el("time", { datetime: item.mtime, class: "home-relative muted" }, relativeTime(item.mtime))));
     return el("section", { class: `home-since-column home-since-${key}`, "aria-labelledby": `home-since-${key}-title` },
       el("div", { class: "home-since-heading" }, el("h3", { id: `home-since-${key}-title` }, t(`home.since.${key}`)),
         el("span", { class: "muted home-since-total" }, t("home.since.total", { count: group.total }))),
+      key === "unreceipted" && el("p", { class: "home-since-hint muted" }, t("home.since.unreceipted.hint")),
       items.length ? items : el("p", { class: "home-empty muted" }, t(`home.since.${key}.empty`)),
       group.total > items.length && el("p", { class: "home-since-more muted" }, t("home.since.more", { count: group.total - items.length })));
   });
-  return el("div", { class: "home-since-columns", id: "home-since-details", role: "region",
+  return el("div", { class: `home-since-columns${keys.length === 3 ? " home-since-three" : ""}`, id: "home-since-details", role: "region",
     "aria-label": t("home.since.title") }, columns);
 }
 

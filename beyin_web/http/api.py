@@ -610,10 +610,14 @@ class API:
             receipts = [receipt for receipt in models.receipts if receipt.created_at > at] if at <= now else []
             changed = sorted((record for record in records if record.mtime > at),
                              key=lambda record: (-record.mtime.timestamp(), record.path)) if at <= now else []
+            mentioned = {rid for receipt in receipts for rid in receipt.ref_rids}
+            unreceipted = [record for record in changed if record.rid not in mentioned]
             window = {"at": at.isoformat(), "clamped": clamped,
                       "receipts": {"total": len(receipts),
                                    "items": [self._receipt(receipt, snapshot, tz) for receipt in receipts[:10]]},
-                      "changed": {"total": len(changed), "items": [record_summary(record) for record in changed[:10]]}}
+                      "changed": {"total": len(changed), "items": [record_summary(record) for record in changed[:10]]},
+                      "unreceipted": {"total": len(unreceipted),
+                                       "items": [record_summary(record) for record in unreceipted[:10]]}}
         categories = {name: [record for record in records if classify(record) == kind]
                       for name, kind in (("notes", "note"), ("knowledge", "knowledge"))}
         categories["open_tasks"] = [snapshot.records[task.rid] for task in models.tasks if task.status in OPEN_STATUSES]

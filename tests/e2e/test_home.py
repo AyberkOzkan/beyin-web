@@ -245,7 +245,9 @@ class HomeSinceTests(PageTestCase):
     def test_previous_visit_populates_lists_and_keeps_same_session_window(self) -> None:
         at = (NOW - timedelta(days=2)).isoformat()
         self.open_since(at)
-        self.assertEqual(self.text(".home-since > span"), "Son bakıştan beri: 1 iş geldi, 2 not değişti")
+        # The receipt in this window names the Çınar note only; the changed task stays without one.
+        self.assertEqual(self.text(".home-since > span"),
+                         "Son bakıştan beri: 1 iş geldi, 2 not değişti (1 tanesi habersiz)")
         self.assertTrue(self.all(".home-welcome p.home-since"))
         self.assertFalse(self.all(".home-since-columns")[0].is_displayed())
         self.expand_since()
@@ -271,6 +273,60 @@ class HomeSinceTests(PageTestCase):
         self.assertEqual(self.driver.execute_script(
             "return getComputedStyle(document.querySelector('.home-since-columns')).gridTemplateColumns.split(' ').length"), 1)
         self.assert_no_overflow((1024, 1280, 1672))
+
+    def prepare_since_mentions(self, silent: bool) -> None:
+        note = self.vault / "notes/atlas.md"
+        note.write_text(note.read_text(encoding="utf-8") + "\nUpdated.\n", encoding="utf-8")
+        os.utime(note, (NOW.timestamp(), NOW.timestamp()))
+        receipt = self.vault / "receipts/since-mention.md"
+        receipt.write_text(f'---\nkind: receipt\ncreated_at: "{NOW.isoformat()}"\n'
+                           'refs: ["notes/atlas.md"]\n---\nMentioned work.\n', encoding="utf-8")
+        if silent:
+            note = self.vault / "notes/since-silent.md"
+            note.write_text("# Silent change\n", encoding="utf-8")
+            os.utime(note, (NOW.timestamp(), NOW.timestamp()))
+
+    def test_unreceipted_column_links_to_the_note_and_fits_narrow_screens(self) -> None:
+        self.prepare_since_mentions(silent=True)
+        self.open_since((NOW - timedelta(minutes=15)).isoformat())
+        self.assertEqual(self.text(".home-since > span"),
+                         "Son bakıştan beri: 1 iş geldi, 2 not değişti (1 tanesi habersiz)")
+        self.expand_since()
+        self.assertEqual(len(self.all(".home-since-column")), 3)
+        self.assertEqual(self.text("#home-since-unreceipted-title"), self.messages["home.since.unreceipted"])
+        self.assertEqual(self.text(".home-since-unreceipted .home-since-hint"),
+                         self.messages["home.since.unreceipted.hint"])
+        self.assertEqual(len(self.all(".home-since-unreceipted .home-row")), 1)
+        link = self.wait_for(".home-since-unreceipted .home-row")
+        changed = next(row for row in self.all(".home-since-changed .home-row") if "Silent change" in row.text)
+        target = link.get_attribute("href")
+        self.assertEqual(target, changed.get_attribute("href"))
+        self.assertIn("#/not/", target)
+        self.assertIn("Silent change", link.text)
+        self.assertIn("1", self.text(".home-since-unreceipted .home-since-total"))
+        self.assertTrue(self.all(".home-since-unreceipted .badge"))
+        self.driver.set_window_size(1672, 941)
+        self.assertEqual(self.driver.execute_script(
+            "return getComputedStyle(document.querySelector('.home-since-columns')).gridTemplateColumns.split(' ').length"), 3)
+        self.driver.set_window_size(1024, 941)
+        self.assertEqual(self.driver.execute_script(
+            "return getComputedStyle(document.querySelector('.home-since-columns')).gridTemplateColumns.split(' ').length"), 1)
+        self.assert_clean_text()
+        self.assert_no_overflow((1024, 1280, 1672))
+        link.click()
+        self.wait_until(lambda driver: driver.current_url == target)
+        self.assertEqual([entry for entry in self.driver.get_log("browser") if entry["level"] == "SEVERE"], [])
+
+    def test_unreceipted_column_is_absent_when_all_changes_are_mentioned(self) -> None:
+        self.prepare_since_mentions(silent=False)
+        self.open_since((NOW - timedelta(minutes=15)).isoformat())
+        self.assertEqual(self.text(".home-since > span"), "Son bakıştan beri: 1 iş geldi, 1 not değişti")
+        self.expand_since()
+        self.assertEqual(len(self.all(".home-since-column")), 2)
+        self.assertEqual(self.all(".home-since-unreceipted"), [])
+        self.assert_clean_text()
+        self.assert_no_overflow((1024, 1280, 1672))
+        self.assertEqual([entry for entry in self.driver.get_log("browser") if entry["level"] == "SEVERE"], [])
 
     def test_changed_event_refreshes_lists_and_preserves_expansion_and_since(self) -> None:
         at = (NOW - timedelta(days=2)).isoformat()
@@ -318,7 +374,7 @@ class HomeSinceTests(PageTestCase):
         note.write_text("# Only a note\n", encoding="utf-8")
         os.utime(note, (NOW.timestamp(), NOW.timestamp()))
         self.open_since((NOW - timedelta(seconds=20)).isoformat())
-        self.assertEqual(self.text(".home-since > span"), "Son bakıştan beri: 1 not değişti")
+        self.assertEqual(self.text(".home-since > span"), "Son bakıştan beri: 1 not değişti (1 tanesi habersiz)")
 
     def test_collapsed_summary_keeps_page_on_one_screen(self) -> None:
         self.open()

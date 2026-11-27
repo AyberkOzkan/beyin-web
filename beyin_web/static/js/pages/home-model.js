@@ -37,7 +37,8 @@ export function sinceSummary(data, t) {
   const incoming = receipts ? t("home.since.receiptsSummary", { count: receipts }) : "";
   const notes = changed ? t("home.since.changedSummary", { count: changed }) : "";
   const changes = incoming && notes ? t("home.since.join", { receipts: incoming, changed: notes }) : incoming || notes;
-  return t(data.clamped ? "home.since.clampedSummary" : "home.since.summary", { changes });
+  const summary = t(data.clamped ? "home.since.clampedSummary" : "home.since.summary", { changes });
+  return summary + (data.unreceipted?.total > 0 ? t("home.since.unreceiptedNote", { count: data.unreceipted.total }) : "");
 }
 
 const SINCE_KEY = "beyin-web.home.since";

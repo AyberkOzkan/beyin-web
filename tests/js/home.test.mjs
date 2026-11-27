@@ -108,6 +108,12 @@ test("since summary omits first visits and zero counts and labels clamped window
   assert.equal(sinceSummary(data(0, 2), t), "Son bakıştan beri: 2 not değişti");
   assert.equal(sinceSummary(data(2, 0), t), "Son bakıştan beri: 2 iş geldi");
   assert.equal(sinceSummary(data(3, 5, true), t), "Son 30 günde: 3 iş geldi, 5 not değişti");
+  assert.equal(sinceSummary({ ...data(3, 5), unreceipted: { total: 2 } }, t),
+    "Son bakıştan beri: 3 iş geldi, 5 not değişti (2 tanesi habersiz)");
+  assert.equal(sinceSummary({ ...data(3, 5), unreceipted: { total: 0 } }, t),
+    "Son bakıştan beri: 3 iş geldi, 5 not değişti");
+  assert.equal(sinceSummary({ ...data(0, 2, true), unreceipted: { total: 1 } }, t),
+    "Son 30 günde: 2 not değişti (1 tanesi habersiz)");
   const english = JSON.parse(readFileSync(new URL("../../beyin_web/static/i18n/en.json", import.meta.url), "utf8"));
   try {
     setMessages(english);
@@ -116,5 +122,11 @@ test("since summary omits first visits and zero counts and labels clamped window
     assert.equal(sinceSummary(data(0, 2, true), t), "In the last 30 days: 2 notes changed");
     assert.equal(sinceSummary(data(2, 0), t), "Since your last visit: 2 receipts arrived");
     assert.equal(sinceSummary(data(0, 0, true), t), "Nothing has changed since your last visit.");
+    assert.equal(sinceSummary({ ...data(1, 1), unreceipted: { total: 1 } }, t),
+      "Since your last visit: 1 receipt arrived and 1 note changed (1 without a receipt)");
+    assert.equal(sinceSummary({ ...data(3, 5), unreceipted: { total: 2 } }, t),
+      "Since your last visit: 3 receipts arrived and 5 notes changed (2 without a receipt)");
+    assert.equal(sinceSummary({ ...data(3, 5), unreceipted: { total: 0 } }, t),
+      "Since your last visit: 3 receipts arrived and 5 notes changed");
   } finally { setMessages(messages); }
 });
