@@ -2,6 +2,7 @@
 
 ## Yayımlanmamış
 
+- Gizlilik denetimi tırnaklı anahtarlar, kapanmamış ön bilgi, eşdeğer receipt yolları ve sağlık yanıtındaki hafıza dosyaları için sıkılaştırıldı; geçersiz tarihli oturum kartları artık günlükleri bozmuyor.
 - Ctrl+K (Mac’te Meta+K) ile sayfa, proje ve kayıtlara hızlı geçiş eklendi; üst çubuk aramasının kısayolu `/` oldu.
 - Beyin sürümü değişince üst çubukta kapatılabilir bir uyarı gösterilir ve açık sayfa yeniden okunur.
 - Arama kutusu yazarken duraklayınca baştan kurulmuyor; imleç yerinde kalıyor.
