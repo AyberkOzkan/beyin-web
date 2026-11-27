@@ -350,10 +350,13 @@ class HomeSinceTests(PageTestCase):
             self.assertEqual(self.wait_for(".home-since-toggle").get_attribute("aria-expanded"), "false")
             self.assertFalse(self.all(".home-since-columns")[0].is_displayed())
             self.assertLessEqual(self.wait_for(".home-since").rect["height"], 28)
-            bottom = self.driver.execute_script(
-                "return document.querySelector('.home-page').getBoundingClientRect().bottom + scrollY"
-                " + parseFloat(getComputedStyle(document.getElementById('main')).paddingBottom)")
-            self.assertLessEqual(bottom, 941, f"page does not fit at {width}px")
+            # The quote changes with the browser's date; every one of them must fit, not just today's.
+            for quote in self.messages["home.quotes"]:
+                bottom = self.driver.execute_script(
+                    "document.querySelector('.home-welcome blockquote').textContent = arguments[0];"
+                    "return document.querySelector('.home-page').getBoundingClientRect().bottom + scrollY"
+                    " + parseFloat(getComputedStyle(document.getElementById('main')).paddingBottom)", quote)
+                self.assertLessEqual(bottom, 941, f"page does not fit at {width}px with quote {quote!r}")
         self.assert_no_overflow((1024, 1440, 1672))
 
     def test_each_column_limits_rows_and_shows_remaining_total(self) -> None:
