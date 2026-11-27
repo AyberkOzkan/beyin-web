@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseRoute } from "../../beyin_web/static/js/router.js";
+import { parseRoute, replaceQuietly, consumeQuiet } from "../../beyin_web/static/js/router.js";
 import { setMessages, t, relativeTime, formatDate, formatTime } from "../../beyin_web/static/js/i18n.js";
 import { resolveWikilink, renderMarkdown } from "../../beyin_web/static/js/markdown.js";
 import { obsidianTarget, illustrationSlot } from "../../beyin_web/static/js/components/index.js";
@@ -129,4 +129,40 @@ test("code spans and fences keep literal wikilinks and checkbox markers", () => 
   assert.match(html, /\[\[Atlas\]\]/);
   const nested = renderMarkdown("[ [[Atlas]] ](https://example.org)", { Atlas: "abc" });
   assert.equal((nested.match(/<a /g) || []).length, 1);
+});
+
+test("quiet replacements are consumed once, skip the current hash and retain only twenty URLs", () => {
+  const calls = [];
+  const target = {
+    href: "https://example.org/#/arama",
+    hash: "#/arama",
+    replace(hash) {
+      calls.push(hash);
+      this.href = new URL(hash, this.href).href;
+      this.hash = hash;
+    },
+  };
+  const hash = "#/arama?q=quiet";
+  const url = new URL(hash, target.href).href;
+  replaceQuietly(hash, target);
+  assert.deepEqual(calls, [hash]);
+  assert.equal(consumeQuiet(url), true);
+  assert.equal(consumeQuiet(url), false);
+  assert.equal(consumeQuiet("https://example.org/#/unknown"), false);
+
+  replaceQuietly(hash, target);
+  assert.deepEqual(calls, [hash]);
+  assert.equal(consumeQuiet(url), false);
+
+  const urls = [];
+  for (let index = 0; index < 25; index++) {
+    const nextHash = `#/arama?q=bounded-${index}`;
+    urls.push(new URL(nextHash, target.href).href);
+    replaceQuietly(nextHash, target);
+  }
+  for (const dropped of urls.slice(0, 5)) assert.equal(consumeQuiet(dropped), false);
+  for (const retained of urls.slice(5)) {
+    assert.equal(consumeQuiet(retained), true);
+    assert.equal(consumeQuiet(retained), false);
+  }
 });

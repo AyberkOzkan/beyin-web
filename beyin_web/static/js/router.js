@@ -15,6 +15,22 @@ const routes = [
   [/^\/_vitrin$/, "showcase", []],
 ];
 
+const quietUrls = [];
+
+export function replaceQuietly(hash, target = location) {
+  if (target.hash === hash) return;
+  quietUrls.push(new URL(hash, target.href).href);
+  if (quietUrls.length > 20) quietUrls.shift();
+  target.replace(hash);
+}
+
+export function consumeQuiet(url) {
+  const index = quietUrls.indexOf(url);
+  if (index < 0) return false;
+  quietUrls.splice(index, 1);
+  return true;
+}
+
 export function parseRoute(hash = "#/") {
   const source = hash.replace(/^#/, "") || "/";
   const separator = source.indexOf("?");

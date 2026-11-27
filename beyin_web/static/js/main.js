@@ -1,7 +1,7 @@
 import { get, startPulse } from "./api.js";
 import { LANGUAGES, chooseLanguage, storedLanguage, setMessages, t, formatDate, formatTime } from "./i18n.js";
 import { el, icon, prepareIcons } from "./dom.js";
-import { parseRoute } from "./router.js";
+import { parseRoute, consumeQuiet } from "./router.js";
 import { navigationIndex, shouldFocusMain, preserveFocus } from "./accessibility.js";
 import { errorState, statusDot, skeleton, illustrationSlot, setDrawings, obsidianTarget } from "./components/index.js";
 import { healthDrawer } from "./components/health-drawer.js";
@@ -184,7 +184,10 @@ function buildShell(pulse) {
   });
   // A page that refreshes itself exports handlesChanges; the others are simply rendered again.
   document.addEventListener("beyin:changed", () => { if (!currentPage?.handlesChanges) route(); });
-  window.addEventListener("hashchange", route);
+  window.addEventListener("hashchange", event => {
+    if (consumeQuiet(event.newURL)) return;
+    route();
+  });
   document.getElementById("startup").replaceChildren();
   document.getElementById("shell").hidden = false;
   updatePulse(pulse);

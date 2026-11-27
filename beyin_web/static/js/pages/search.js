@@ -3,6 +3,7 @@ import { el, icon } from "../dom.js";
 import { t, formatDate, currentLocale } from "../i18n.js";
 import { badge, tabs, emptyState, errorState, skeleton } from "../components/index.js";
 import { preserveFocus } from "../accessibility.js";
+import { replaceQuietly } from "../router.js";
 import { searchKinds, readSearchState, searchHash, searchApiParams, showPhraseHint, highlightParts,
   debounce, requestGate, commitSearchHistory } from "./search-model.js";
 
@@ -14,10 +15,7 @@ function listen(state, node, name, callback, capture = false) {
 }
 
 function replaceAddress(state) {
-  const hash = searchHash(state.query);
-  if (location.hash === hash) return;
-  state.replacements.push(new URL(hash, location.href).href);
-  location.replace(hash);
+  replaceQuietly(searchHash(state.query));
 }
 
 function choose(state, changes = {}, commit = true) {
@@ -179,7 +177,7 @@ export const handlesChanges = true;
 export function render(root, params = {}) {
   destroy();
   const state = { query: readSearchState(params), available: undefined, events: new AbortController(),
-    resultsGate: requestGate(), pulseGate: requestGate(), projectsGate: requestGate(), replacements: [], typing: false };
+    resultsGate: requestGate(), pulseGate: requestGate(), projectsGate: requestGate(), typing: false };
   active = state;
   state.committedHash = searchHash(state.query);
   state.root = el("div", { class: "search-page stack" });
@@ -216,13 +214,6 @@ export function render(root, params = {}) {
   listen(state, form, "submit", event => { event.preventDefault(); choose(state); });
   listen(state, state.clear, "click", () => { state.input.value = ""; choose(state); state.input.focus(); });
   listen(state, state.kind, "change", () => choose(state, { tur: state.kind.value }));
-  // Consume only our replacement events so the shell does not rebuild the focused form.
-  listen(state, window, "hashchange", event => {
-    const index = state.replacements.indexOf(event.newURL);
-    if (index < 0) return;
-    state.replacements.splice(index, 1);
-    event.stopImmediatePropagation();
-  }, true);
   listen(state, document, "beyin:changed", () => { void loadPulse(state); void loadProjects(state); });
   replaceAddress(state);
   state.input.focus();
