@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import secrets
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Mapping
@@ -23,6 +24,7 @@ from beyin_web.domain.reports import build_report
 from beyin_web.domain.search import search
 from beyin_web.domain.tasks import OPEN_STATUSES, TASK_STATUSES, Task, build_tasks
 from beyin_web.runtime.beyin_cli import RuntimeUnavailable, health_summary
+from beyin_web.runtime.beyin_cli import relative_companion_dir
 from beyin_web.vault.companion import Companion, SessionCard, load_companion
 from beyin_web.vault.links import LinkIndex, build_links, without_code
 from beyin_web.vault.records import Record, classify, make_rid
@@ -96,10 +98,14 @@ class Models:
 
 
 class API:
+    def _etag(self, generation: int, *parts: str) -> str:
+        return '"' + "-".join((self._instance, str(generation), *parts)) + '"'
+
     def __init__(
         self, server: BeyinHTTPServer, *, clock: Callable[[], datetime] | None = None,
         tz: tzinfo | None = None,
     ) -> None:
+        self._instance = secrets.token_hex(4)
         self.server = server
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.tz = tz
@@ -182,15 +188,7 @@ class API:
             if doctor is not None and not health["installed_version"]:
                 # Beyin answered but has not checked for updates yet (a fresh install): its own stamp says the version.
                 health["installed_version"] = self.server.runtime.stamped_version()
-            directory = health.get("companion_dir")
-            if isinstance(directory, str):
-                directory = _path_key(directory)
-                root = _path_key(str(snapshot.root)).rstrip("/")
-                if directory.startswith(root + "/"):
-                    directory = directory[len(root) + 1:]
-                if directory == root or PurePosixPath(directory).is_absolute() or re.match(r"^[A-Za-z]:", directory) or ".." in PurePosixPath(directory).parts:
-                    directory = None
-                health["companion_dir"] = directory
+            health["companion_dir"] = relative_companion_dir(health.get("companion_dir"), snapshot.root)
             if path == "pulse":
                 data = {"scanned_at": snapshot.scanned_at.isoformat(), "records": len(snapshot.records),
                         "vault_name": snapshot.root.name, "drawings": dict(self.server.drawings),
@@ -216,7 +214,7 @@ class API:
                         "counts": dict(sorted(Counter(classify(record) for record in snapshot.records.values()).items())),
                         "beyin_available": available}
             digest = hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:20]
-            return data, f'"{snapshot.generation}-{digest}"'
+            return data, self._etag(snapshot.generation, digest)
         dynamic = (now.date().isoformat(), _period(now)) if path in {"home", "journal/heatmap"} else (
             (now.date().isoformat(),) if path in {"projects", "reports", "goals"} or path.startswith("projects/") else ())
         key = (path, tuple(sorted(params.items())), *dynamic)
@@ -233,7 +231,7 @@ class API:
             data = self._responses[key]
         if path == "home":
             dynamic += (hashlib.sha256(params.get("since", "").encode("utf-8")).hexdigest()[:20],)
-        etag = '"' + "-".join((str(snapshot.generation), *dynamic)) + '"'
+        etag = self._etag(snapshot.generation, *dynamic)
         return data, None if beyin_search else etag
 
     @staticmethod

@@ -22,7 +22,7 @@ from beyin_web.config import LANGUAGES, Settings, config_directory, load_setting
 from beyin_web import running as running_state
 from beyin_web.http.server import BeyinHTTPServer, create_server
 from beyin_web.install import install, uninstall
-from beyin_web.runtime.beyin_cli import BeyinRuntime, health_summary
+from beyin_web.runtime.beyin_cli import BeyinRuntime, health_summary, relative_companion_dir
 from beyin_web.vault.scan import MarkdownSource, VaultSource
 
 MESSAGES = {
@@ -146,7 +146,7 @@ def notify(message: str) -> None:
 
 
 def find_running(settings: Settings) -> int | None:
-    return running_state.find_running(settings.vault, settings.config_dir)
+    return running_state.find_running(settings.vault, settings.config_dir, settings.read_only)
 
 
 def bind_server(
@@ -285,9 +285,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         runtime = BeyinRuntime(settings.vault, enabled=settings.beyin_enabled)
         if not runtime.available and sys.stderr is not None:
             print(text["plain_mode"], file=sys.stderr)
-        companion_dir = health_summary(runtime.doctor() if runtime.available else None)["companion_dir"]
+        companion_dir = relative_companion_dir(
+            health_summary(runtime.doctor() if runtime.available else None)["companion_dir"],
+            settings.vault,
+        )
         source = MarkdownSource(
-            settings.vault, companion_dir=companion_dir if isinstance(companion_dir, str) else None,
+            settings.vault, companion_dir=companion_dir,
         )
         server = bind_server(settings, source, runtime)
     except (OSError, ValueError):

@@ -6,9 +6,13 @@ if defined PYTHONPATH (
     set "PYTHONPATH=%~dp0.."
 )
 set "launcher_python="
-for %%P in (py.exe) do if not "%%~$PATH:P"=="" set "launcher_python=py -3"
+for %%V in (-3.14 -3.13 -3.12 -3.11 -3) do if not defined launcher_python (
+    py %%V -c "import sys; sys.exit(sys.version_info < (3, 11))" >nul 2>&1
+    if not errorlevel 1 set "launcher_python=py %%V"
+)
 if not defined launcher_python (
-    for %%P in (python.exe) do if not "%%~$PATH:P"=="" set "launcher_python=python"
+    python -c "import sys; sys.exit(sys.version_info < (3, 11))" >nul 2>&1
+    if not errorlevel 1 set "launcher_python=python"
 )
 rem Restore the console code page after writing the UTF-8 messages.
 if not defined launcher_python (

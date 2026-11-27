@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import tempfile
+import time
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -69,15 +71,34 @@ def load_token(directory: Path) -> str:
     except OSError:
         pass
     path = directory / TOKEN_FILE
-    try:
-        # Exclusive creation keeps concurrent starts from replacing the secret.
-        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError:
-        token = path.read_text(encoding="utf-8").lstrip("\ufeff").strip()
-    else:
+    if not path.exists():
         token = secrets.token_urlsafe(32)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-            stream.write(token + "\n")
+        descriptor, name = tempfile.mkstemp(dir=directory, suffix=".tmp")
+        temporary = Path(name)
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+                stream.write(token + "\n")
+            try:
+                os.link(temporary, path)
+            except FileExistsError:
+                pass
+            except (OSError, NotImplementedError):
+                # Older filesystems cannot link: retain exclusive creation there.
+                try:
+                    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                except FileExistsError:
+                    pass
+                else:
+                    with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+                        stream.write(token + "\n")
+        finally:
+            temporary.unlink(missing_ok=True)
+    deadline = time.monotonic() + 2.0
+    while True:
+        token = path.read_text(encoding="utf-8").lstrip("\ufeff").strip()
+        if token or time.monotonic() >= deadline:
+            break
+        time.sleep(0.05)
     if not token or any(char not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_" for char in token):
         raise ValueError("invalid_token")
     if os.name != "nt":

@@ -6,9 +6,10 @@ import re
 import subprocess
 import sys
 import time
+import unicodedata
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from threading import RLock
 
 ALLOWED_COMMANDS: frozenset[str] = frozenset({"doctor", "context"})
@@ -143,6 +144,23 @@ def _iso_timestamp(value: object) -> str | None:
         return datetime.fromtimestamp(value, tz=timezone.utc).isoformat()
     except (ValueError, OverflowError, OSError):
         return None
+
+
+def relative_companion_dir(value: object, vault: Path) -> str | None:
+    """Normalise doctor paths while keeping companion folders inside the vault."""
+    if not isinstance(value, str) or not value:
+        return None
+    directory = PurePosixPath(unicodedata.normalize("NFC", value.replace("\\", "/")))
+    if ".." in directory.parts:
+        return None
+    normalised = directory.as_posix()
+    root = PurePosixPath(unicodedata.normalize("NFC", str(vault.resolve()).replace("\\", "/"))).as_posix().rstrip("/")
+    if normalised.startswith(root + "/"):
+        normalised = normalised[len(root) + 1:]
+    if (normalised in {".", root} or PurePosixPath(normalised).is_absolute()
+            or re.match(r"^[A-Za-z]:", normalised)):
+        return None
+    return normalised
 
 
 def health_summary(doctor: Mapping[str, object] | None) -> dict[str, object]:

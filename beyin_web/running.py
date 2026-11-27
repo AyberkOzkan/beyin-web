@@ -27,8 +27,10 @@ def read_running(path: Path) -> dict[str, object] | None:
                 or type(value.get("pid")) is not int or value["pid"] <= 0
                 or not isinstance(value.get("vault"), str) or not Path(value["vault"]).is_absolute()
                 or not isinstance(value.get("session"), str)
-                or re.fullmatch(r"[A-Za-z0-9_-]{0,256}", value["session"]) is None):
+                or re.fullmatch(r"[A-Za-z0-9_-]{0,256}", value["session"]) is None
+                or type(value.get("read_only", False)) is not bool):
             return None
+        value.setdefault("read_only", False)
         return value
     except (OSError, ValueError, UnicodeError, RuntimeError):
         return None
@@ -45,6 +47,7 @@ def write_running(server: BeyinHTTPServer) -> None:
         with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
             json.dump({"schema": 1, "port": port, "pid": os.getpid(),
                        "vault": str(server.settings.vault.resolve()),
+                       "read_only": server.settings.read_only,
                        "session": server.session if server.settings.token_enabled else ""}, stream)
         if os.name != "nt":
             try:
@@ -72,7 +75,7 @@ def remove_running(server: BeyinHTTPServer) -> None:
             pass
 
 
-def find_running(vault: Path, directory: Path) -> int | None:
+def find_running(vault: Path, directory: Path, read_only: bool = False) -> int | None:
     vault = vault.resolve()
     expected = obsidian_vault_uri(str(vault))
     try:
@@ -81,7 +84,7 @@ def find_running(vault: Path, directory: Path) -> int | None:
         return None
     for path in paths:
         value = read_running(path)
-        if value is None or value["vault"] != str(vault):
+        if value is None or value["vault"] != str(vault) or value["read_only"] != read_only:
             continue
         port = int(value["port"])
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=2)

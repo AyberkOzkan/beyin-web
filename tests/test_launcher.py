@@ -53,6 +53,48 @@ class LauncherTests(unittest.TestCase):
     def test_windows_version_outside_repository(self) -> None:
         self.assert_version(ROOT / "scripts" / "beyin-web.cmd")
 
+    @unittest.skipUnless(os.name == "nt", "Windows cmd launcher requires Windows")
+    def test_windows_skips_py_default_3_10_and_selects_3_11(self) -> None:
+        bin_dir = self.tmp / "fake interpreters"
+        bin_dir.mkdir()
+        log = self.tmp / "interpreter-calls.txt"
+        self.env["LAUNCHER_FAKE_EXE"] = str(bin_dir / "py.exe")
+        self.env["LAUNCHER_FAKE_LOG"] = str(log)
+        source = r'''
+public static class FakePython {
+    public static int Main(string[] args) {
+        System.IO.File.AppendAllText(System.Environment.GetEnvironmentVariable("LAUNCHER_FAKE_LOG"),
+                                     string.Join("|", args) + "\n");
+        if (System.Array.IndexOf(args, "-c") >= 0) {
+            return args.Length > 0 && args[0] == "-3.11" ? 0 : 1;
+        }
+        if (args.Length > 3 && args[0] == "-3.11" && args[1] == "-P"
+                && args[2] == "-m" && args[3] == "beyin_web") {
+            System.Console.WriteLine("selected Python 3.11");
+            return 23;
+        }
+        System.Console.Error.WriteLine("selected Python 3.10");
+        return 99;
+    }
+}
+'''
+        compile_script = ("Add-Type -TypeDefinition @'\n" + source +
+                          "\n'@ -OutputAssembly $env:LAUNCHER_FAKE_EXE -OutputType ConsoleApplication")
+        compiler = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        result = subprocess.run([str(compiler), "-NoProfile", "-NonInteractive", "-Command", compile_script],
+                                env=self.env, capture_output=True, encoding="utf-8", timeout=30, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        shutil.copyfile(bin_dir / "py.exe", bin_dir / "python.exe")
+        self.env["PATH"] = str(bin_dir) + os.pathsep + str(Path(os.environ["SystemRoot"]) / "System32")
+        result = self.run_launcher(ROOT / "scripts" / "beyin-web.cmd", ["--version"])
+        self.assertEqual(result.returncode, 23, result.stderr)
+        self.assertEqual(result.stdout, "selected Python 3.11\n")
+        calls = log.read_text(encoding="utf-8").splitlines()
+        self.assertEqual([line.split("|", 1)[0] for line in calls],
+                         ["-3.14", "-3.13", "-3.12", "-3.11", "-3.11"])
+        self.assertTrue(all("sys.version_info < (3, 11)" in line for line in calls[:-1]))
+        self.assertEqual(calls[-1], "-3.11|-P|-m|beyin_web|--version")
+
     def assert_missing_vault(self, launcher: Path) -> None:
         result = self.run_launcher(launcher, ["--vault", "olmayan klasör ğü"])
         self.assertEqual(result.returncode, 2, result.stderr)

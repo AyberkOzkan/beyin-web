@@ -76,10 +76,12 @@ export async function post(path, body = {}) {
   return parse(response);
 }
 
-export function startPulse({ onPulse = () => {}, onError = () => {} } = {}) {
+export function startPulse({ onPulse = () => {}, onError = () => {}, now = () => new Date() } = {}) {
   let stopped = false;
   let timer;
   let generation;
+  let localDay;
+  let localPeriod;
   let pending = false;
 
   async function poll() {
@@ -89,10 +91,17 @@ export function startPulse({ onPulse = () => {}, onError = () => {} } = {}) {
       const data = await get("/api/v1/pulse");
       if (stopped || document.hidden) return;
       const changed = onPulse(data);
-      if (!changed && generation !== undefined && generation !== data.generation) {
+      // A new local day or greeting period refreshes the page too (the home greeting and "today" move).
+      const date = now();
+      const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+      const hour = date.getHours();
+      const period = hour < 12 ? "morning" : hour < 18 ? "day" : "evening";
+      if (!changed && generation !== undefined && (generation !== data.generation || localDay !== day || localPeriod !== period)) {
         document.dispatchEvent(new CustomEvent("beyin:changed", { detail: data }));
       }
       generation = data.generation;
+      localDay = day;
+      localPeriod = period;
     } catch (error) {
       if (!stopped && !document.hidden) onError(error);
       if (error.code === "unauthorized") stop();

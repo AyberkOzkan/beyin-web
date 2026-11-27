@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import stat
 import secrets
 import threading
 from collections.abc import Callable
@@ -172,6 +173,8 @@ class VaultWriter:
                 if (after.st_mtime_ns, after.st_size) != (before.st_mtime_ns, before.st_size) \
                         or path.read_bytes() != data:
                     raise WriteConflict("changed")
+                if os.name != "nt":
+                    os.chmod(temporary, stat.S_IMODE(os.stat(path).st_mode))
                 os.replace(temporary, path)
             except OSError:
                 raise WriteConflict("write") from None

@@ -77,7 +77,8 @@ class RunningTests(unittest.TestCase):
             path = self.config / "running" / f"{port}.json"
             value = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(value, {"schema": 1, "port": port, "pid": os.getpid(),
-                                     "vault": str(self.vault.resolve()), "session": server.session if enabled else ""})
+                                     "vault": str(self.vault.resolve()), "read_only": False,
+                                     "session": server.session if enabled else ""})
             if os.name != "nt":
                 self.assertEqual(path.stat().st_mode & 0o777, 0o600)
             self.both(port)
