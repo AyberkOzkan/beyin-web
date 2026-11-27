@@ -80,7 +80,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--vault", type=Path)
     parser.add_argument("--port", type=int)
     parser.add_argument("--open", action="store_true")
-    parser.add_argument("--idle-exit", type=int, metavar="DAKİKA")
+    parser.add_argument("--idle-exit", type=int, metavar="MINUTES")
     parser.add_argument("--no-token", action="store_true")
     parser.add_argument("--no-beyin", action="store_true")
     parser.add_argument("--read-only", action="store_true")

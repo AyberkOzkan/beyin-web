@@ -139,3 +139,102 @@ class LauncherTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EnglishLauncherCoverageTests(unittest.TestCase):
+    def test_missing_python_reports_both_languages_on_posix(self) -> None:
+        import os
+        import shutil
+        import subprocess
+        import tempfile
+        from pathlib import Path
+
+        if os.name == "nt":
+            self.skipTest("POSIX launcher is tested on Linux / WSL")
+        root = Path(__file__).resolve().parents[1]
+        shell = shutil.which("sh")
+        self.assertIsNotNone(shell)
+        with tempfile.TemporaryDirectory() as temporary:
+            bin_dir = Path(temporary)
+            for command in ("dirname", "basename"):
+                executable = shutil.which(command)
+                self.assertIsNotNone(executable)
+                (bin_dir / command).symlink_to(executable)
+            result = subprocess.run(
+                [shell, str(root / "scripts" / "beyin-web"), "--version"],
+                env={**os.environ, "PATH": str(bin_dir)},
+                capture_output=True, text=True, encoding="utf-8", check=False,
+            )
+        self.assertEqual(result.returncode, 127, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(result.stderr.splitlines(), [
+            "Python 3.11 ya da üstü bulunamadı. Python 3.11 ya da üstünü kurun.",
+            "Python 3.11 or newer was not found. Please install Python 3.11 or newer.",
+        ])
+
+    def test_missing_python_reports_both_languages_on_windows(self) -> None:
+        import os
+        import shutil
+        import subprocess
+        import tempfile
+        from pathlib import Path
+
+        if os.name != "nt":
+            self.skipTest("CMD launcher is tested on Windows")
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as temporary:
+            bin_dir = Path(temporary)
+            shutil.copyfile(
+                Path(os.environ["SystemRoot"]) / "System32" / "chcp.com",
+                bin_dir / "chcp.com",
+            )
+            launcher = bin_dir / "beyin-web.cmd"
+            shutil.copyfile(root / "scripts" / "beyin-web.cmd", launcher)
+            wrapper = bin_dir / "check.cmd"
+            wrapper.write_text(
+                '@echo off\n'
+                'for /f "tokens=2 delims=:" %%C in (\'chcp\') do set "original_codepage=%%C"\n'
+                'chcp 437 >nul\n'
+                'call "%~dp0beyin-web.cmd" --version\n'
+                'set "launcher_status=%errorlevel%"\n'
+                'chcp\nchcp %original_codepage% >nul\n'
+                'exit /b %launcher_status%\n', encoding="utf-8",
+            )
+            result = subprocess.run(
+                [os.environ["COMSPEC"], "/d", "/c", str(wrapper)],
+                cwd=bin_dir, env={**os.environ, "PATH": str(bin_dir)},
+                capture_output=True, check=False,
+            )
+        self.assertEqual(result.returncode, 127, result.stderr)
+        self.assertEqual(result.stderr.decode("utf-8").splitlines(), [
+            "Python 3.11 ya da üstü bulunamadı. Python 3.11 ya da üstünü kurun.",
+            "Python 3.11 or newer was not found. Please install Python 3.11 or newer.",
+        ])
+        self.assertIn(b"437", result.stdout)
+
+    def test_help_uses_minutes_metavar(self) -> None:
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1]
+        result = subprocess.run(
+            [sys.executable, "-m", "beyin_web", "--help"], cwd=root,
+            capture_output=True, text=True, encoding="utf-8", check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--idle-exit MINUTES", result.stdout)
+        self.assertNotIn("DAKİKA", result.stdout)
+
+    def test_english_installation_has_six_steps(self) -> None:
+        import re
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1]
+        guide = (root / "docs" / "INSTALL.md").read_text(encoding="utf-8")
+        self.assertEqual(guide.count("## In English"), 1)
+        english = guide.split("## In English", 1)[1]
+        self.assertEqual(
+            re.findall(r"^### (\d+)\. .+$", english, flags=re.MULTILINE),
+            ["1", "2", "3", "4", "5", "6"],
+        )
