@@ -1,6 +1,6 @@
 # beyin-web
 
-**Beyin yazar, sen okursun.** beyin-web, [avenoxbeyin](https://github.com/avenoxai/avenoxbeyin) (Beyin) kurulu bir vault'u tarayıcıda açan küçük bir arayüz. Ajanının zamanla biriktirdiği projeler, görevler, iş kayıtları ve hafıza dosyaları dosya ağacının içinde kaybolmasın diye var: hepsini Obsidian bilmeden gezilebilen sade sayfalara dizer.
+**Beyin yazar, sen okursun.** beyin-web, [avenoxbeyin](https://github.com/avenoxai/avenoxbeyin) (Beyin) kurulu bir vault'u tarayıcıda açan küçük bir arayüz. Ajanının zamanla biriktirdiği projeler, görevler, iş kayıtları ve hafıza (kararlar dâhil) dosyaları dosya ağacının içinde kaybolmasın diye var: hepsini Obsidian bilmeden gezilebilen sade sayfalara dizer.
 
 Sürüm 0.2.2 · [Neler değişti](CHANGELOG.md) · [Kurulum rehberi](docs/INSTALL.md) · MIT
 
@@ -68,7 +68,7 @@ Markdown dosyaları Beyin için doğru bir tercih, ama bir dosya listesine bakı
 | Günlükler | O gün ne yapıldı? | `receipts/` ve oturum kartları |
 | Grafik | Notlar birbirine nasıl bağlanıyor? | Wikilink'ler ve receipt kaynakları |
 | Arama | Bu kelime nerede geçiyor, Beyin ne hatırlıyor? | Yerel kelime araması ve `beyin.py context` |
-| Hafıza | Ajan beni nasıl tanıyor, hangi kurallara uyuyor? | Companion klasörü: kimlik, kurallar, son oturum, konular |
+| Hafıza (including decisions) | Ajan beni nasıl tanıyor, hangi kurallara uyuyor? | Companion klasörü: kimlik, kurallar, son oturum, konular |
 | Raporlar | Bu hafta ne oldu, birikim nereye gidiyor? | Receipt'lerden ve notlardan sayılır; yapay zekâ özeti değildir |
 
 Arama ipuçları: yerel arama sözcük başından eşleşir; tırnaklar tam ifade arar (`"son oturum"`), Türkçe harfiyle tam eşleşenler önce gelir. `cinar` → `Çınar` ve `api` → `API` eşleşmeleri korunur.
