@@ -14,6 +14,7 @@
       "project": "atlas",
       "checklist_done": 0,
       "checklist_total": 0,
+      "strict": false,
       "record": {
         "rid": "94c444847f82",
         "title": "Atlas A1: Temel notu hazırla",
@@ -21,8 +22,10 @@
         "project": "atlas",
         "path": "tasks/atlas-a1.md",
         "mtime": "2026-01-01T00:00:00+00:00",
-        "excerpt": "Atlas projesi için 1. sentetik görev."
-      }
+        "excerpt": "Atlas projesi için 1. sentetik görev.",
+        "superseded_by": null
+      },
+      "strict_missing": false
     },
     {
       "rid": "95f7f782de5c",
@@ -37,6 +40,7 @@
       "project": "atlas",
       "checklist_done": 0,
       "checklist_total": 0,
+      "strict": false,
       "record": {
         "rid": "95f7f782de5c",
         "title": "Atlas A2: İkinci aşamayı tamamla",
@@ -44,8 +48,10 @@
         "project": "atlas",
         "path": "tasks/atlas-a2.md",
         "mtime": "2026-01-01T00:00:00+00:00",
-        "excerpt": "Atlas projesi için 2. sentetik görev."
-      }
+        "excerpt": "Atlas projesi için 2. sentetik görev.",
+        "superseded_by": null
+      },
+      "strict_missing": false
     },
     {
       "rid": "053d847a8de2",
@@ -60,6 +66,7 @@
       "project": "atlas",
       "checklist_done": 2,
       "checklist_total": 4,
+      "strict": false,
       "record": {
         "rid": "053d847a8de2",
         "title": "Atlas A3: Örnekleri doğrula",
@@ -67,8 +74,10 @@
         "project": "atlas",
         "path": "tasks/atlas-a3.md",
         "mtime": "2026-01-07T08:00:00+00:00",
-        "excerpt": "- [x] İlk not hazırlandı. - [x] İlk örnek doğrulandı. - [ ] İkinci örnek doğrulanacak. - [ ] Son değerlendirme yapılacak."
-      }
+        "excerpt": "- [x] İlk not hazırlandı. - [x] İlk örnek doğrulandı. - [ ] İkinci örnek doğrulanacak. - [ ] Son değerlendirme yapılacak.",
+        "superseded_by": null
+      },
+      "strict_missing": false
     },
     {
       "rid": "df7b9bc04355",
@@ -83,6 +92,7 @@
       "project": "atlas",
       "checklist_done": 0,
       "checklist_total": 0,
+      "strict": false,
       "record": {
         "rid": "df7b9bc04355",
         "title": "Atlas A4: Değerlendirmeyi bekle",
@@ -90,8 +100,10 @@
         "project": "atlas",
         "path": "tasks/atlas-a4.md",
         "mtime": "2026-01-01T00:00:00+00:00",
-        "excerpt": "Atlas projesi için 4. sentetik görev."
-      }
+        "excerpt": "Atlas projesi için 4. sentetik görev.",
+        "superseded_by": null
+      },
+      "strict_missing": false
     },
     {
       "rid": "f679f5b8b22d",
@@ -106,6 +118,7 @@
       "project": "atlas",
       "checklist_done": 0,
       "checklist_total": 0,
+      "strict": false,
       "record": {
         "rid": "f679f5b8b22d",
         "title": "Atlas A5: Eksik girdiyi edin",
@@ -113,8 +126,10 @@
         "project": "atlas",
         "path": "tasks/atlas-a5.md",
         "mtime": "2026-01-01T00:00:00+00:00",
-        "excerpt": "Atlas projesi için 5. sentetik görev."
-      }
+        "excerpt": "Atlas projesi için 5. sentetik görev.",
+        "superseded_by": null
+      },
+      "strict_missing": false
     },
     {
       "rid": "ab2bb3ba5e07",
@@ -129,6 +144,7 @@
       "project": "atlas",
       "checklist_done": 0,
       "checklist_total": 0,
+      "strict": false,
       "record": {
         "rid": "ab2bb3ba5e07",
         "title": "Atlas A6: Eski denemeyi kapat",
@@ -136,8 +152,10 @@
         "project": "atlas",
         "path": "tasks/atlas-a6.md",
         "mtime": "2026-01-01T00:00:00+00:00",
-        "excerpt": "Atlas projesi için 6. sentetik görev."
-      }
+        "excerpt": "Atlas projesi için 6. sentetik görev.",
+        "superseded_by": null
+      },
+      "strict_missing": false
     },
     {
       "rid": "3009e4568992",
@@ -152,6 +170,7 @@
       "project": "cinar",
       "checklist_done": 0,
       "checklist_total": 0,
+      "strict": false,
       "record": {
         "rid": "3009e4568992",
         "title": "Çınar 1: İlk değerlendirme",
@@ -159,8 +178,10 @@
         "project": "cinar",
         "path": "tasks/cinar-1.md",
         "mtime": "2026-01-12T10:00:00+00:00",
-        "excerpt": "Çınar projesini değerlendirme kuyruğuna al."
-      }
+        "excerpt": "Çınar projesini değerlendirme kuyruğuna al.",
+        "superseded_by": null
+      },
+      "strict_missing": false
     }
   ]
 }

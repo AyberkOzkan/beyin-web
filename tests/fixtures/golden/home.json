@@ -1,6 +1,5 @@
 {
   "generation": 1,
-  "since": null,
   "greeting": {
     "period": "day",
     "display_name": "Deniz"
@@ -25,7 +24,7 @@
   },
   "counts": {
     "notes": {
-      "total": 7,
+      "total": 9,
       "last_7_days": 2
     },
     "knowledge": {
@@ -108,7 +107,7 @@
       "total": 5,
       "last_activity": "2026-01-07T08:00:00+00:00",
       "quiet": false,
-      "note_count": 1
+      "note_count": 3
     }
   ],
   "tasks": [
@@ -125,6 +124,7 @@
       "project": "atlas",
       "checklist_done": 2,
       "checklist_total": 4,
+      "strict": false,
       "record": {
         "rid": "053d847a8de2",
         "title": "Atlas A3: Örnekleri doğrula",
@@ -132,8 +132,10 @@
         "project": "atlas",
         "path": "tasks/atlas-a3.md",
         "mtime": "2026-01-07T08:00:00+00:00",
-        "excerpt": "- [x] İlk not hazırlandı. - [x] İlk örnek doğrulandı. - [ ] İkinci örnek doğrulanacak. - [ ] Son değerlendirme yapılacak."
-      }
+        "excerpt": "- [x] İlk not hazırlandı. - [x] İlk örnek doğrulandı. - [ ] İkinci örnek doğrulanacak. - [ ] Son değerlendirme yapılacak.",
+        "superseded_by": null
+      },
+      "strict_missing": false
     },
     {
       "rid": "df7b9bc04355",
@@ -148,6 +150,7 @@
       "project": "atlas",
       "checklist_done": 0,
       "checklist_total": 0,
+      "strict": false,
       "record": {
         "rid": "df7b9bc04355",
         "title": "Atlas A4: Değerlendirmeyi bekle",
@@ -155,8 +158,10 @@
         "project": "atlas",
         "path": "tasks/atlas-a4.md",
         "mtime": "2026-01-01T00:00:00+00:00",
-        "excerpt": "Atlas projesi için 4. sentetik görev."
-      }
+        "excerpt": "Atlas projesi için 4. sentetik görev.",
+        "superseded_by": null
+      },
+      "strict_missing": false
     },
     {
       "rid": "f679f5b8b22d",
@@ -171,6 +176,7 @@
       "project": "atlas",
       "checklist_done": 0,
       "checklist_total": 0,
+      "strict": false,
       "record": {
         "rid": "f679f5b8b22d",
         "title": "Atlas A5: Eksik girdiyi edin",
@@ -178,8 +184,10 @@
         "project": "atlas",
         "path": "tasks/atlas-a5.md",
         "mtime": "2026-01-01T00:00:00+00:00",
-        "excerpt": "Atlas projesi için 5. sentetik görev."
-      }
+        "excerpt": "Atlas projesi için 5. sentetik görev.",
+        "superseded_by": null
+      },
+      "strict_missing": false
     }
   ],
   "recent": [
@@ -190,7 +198,8 @@
       "project": "cinar",
       "path": "notes/Çınar Projesi.md",
       "mtime": "2026-01-12T11:00:00+00:00",
-      "excerpt": "Çınar projesinin ilk değerlendirmesi 12 Ocak 2026 tarihinde yapılır."
+      "excerpt": "Çınar projesinin ilk değerlendirmesi 12 Ocak 2026 tarihinde yapılır.",
+      "superseded_by": null
     },
     {
       "rid": "3009e4568992",
@@ -199,7 +208,8 @@
       "project": "cinar",
       "path": "tasks/cinar-1.md",
       "mtime": "2026-01-12T10:00:00+00:00",
-      "excerpt": "Çınar projesini değerlendirme kuyruğuna al."
+      "excerpt": "Çınar projesini değerlendirme kuyruğuna al.",
+      "superseded_by": null
     },
     {
       "rid": "053d847a8de2",
@@ -208,7 +218,8 @@
       "project": "atlas",
       "path": "tasks/atlas-a3.md",
       "mtime": "2026-01-07T08:00:00+00:00",
-      "excerpt": "- [x] İlk not hazırlandı. - [x] İlk örnek doğrulandı. - [ ] İkinci örnek doğrulanacak. - [ ] Son değerlendirme yapılacak."
+      "excerpt": "- [x] İlk not hazırlandı. - [x] İlk örnek doğrulandı. - [ ] İkinci örnek doğrulanacak. - [ ] Son değerlendirme yapılacak.",
+      "superseded_by": null
     },
     {
       "rid": "c0e78776da78",
@@ -217,7 +228,8 @@
       "project": null,
       "path": "notes/serbest.md",
       "mtime": "2026-01-07T07:00:00+00:00",
-      "excerpt": "Deniz'in frontmatter kullanmadan yazdığı sentetik not."
+      "excerpt": "Deniz'in frontmatter kullanmadan yazdığı sentetik not.",
+      "superseded_by": null
     },
     {
       "rid": "f202c75b1940",
@@ -226,7 +238,8 @@
       "project": null,
       "path": "knowledge/concepts/kavram-iki.md",
       "mtime": "2026-01-06T09:00:00+00:00",
-      "excerpt": "Bu bilgi notunun proje alanı yoktur."
+      "excerpt": "Bu bilgi notunun proje alanı yoktur.",
+      "superseded_by": null
     }
   ],
   "week": {
@@ -251,7 +264,8 @@
         "project": "cinar",
         "path": "tasks/cinar-1.md",
         "mtime": "2026-01-12T10:00:00+00:00",
-        "excerpt": "Çınar projesini değerlendirme kuyruğuna al."
+        "excerpt": "Çınar projesini değerlendirme kuyruğuna al.",
+        "superseded_by": null
       },
       "field": "review_at",
       "date": "2026-01-15",
@@ -265,11 +279,13 @@
         "project": "atlas",
         "path": "tasks/atlas-a4.md",
         "mtime": "2026-01-01T00:00:00+00:00",
-        "excerpt": "Atlas projesi için 4. sentetik görev."
+        "excerpt": "Atlas projesi için 4. sentetik görev.",
+        "superseded_by": null
       },
       "field": "due_at",
       "date": "2026-01-20",
       "value": "2026-01-20"
     }
-  ]
+  ],
+  "since": null
 }

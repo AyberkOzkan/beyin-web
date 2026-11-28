@@ -35,6 +35,7 @@ class Task:
     project: str | None
     checklist_done: int
     checklist_total: int
+    strict: bool = False
 
 
 def build_tasks(snapshot: VaultSnapshot) -> tuple[Task, ...]:
@@ -53,5 +54,6 @@ def build_tasks(snapshot: VaultSnapshot) -> tuple[Task, ...]:
             next_action=_text(meta.get("next_action")), due_at=_text(meta.get("due_at")),
             review_at=_text(meta.get("review_at")), project=record.project,
             checklist_done=sum(box.lower() == "x" for box in boxes), checklist_total=len(boxes),
+            strict=meta.get("completion_contract") == "strict",
         ))
     return tuple(sorted(tasks, key=lambda task: (natural_key(task.title), task.title, snapshot.records[task.rid].path)))

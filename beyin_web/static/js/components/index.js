@@ -15,12 +15,27 @@ export function card(title, children = [], iconName = null) {
     el("div", { class: "card-title" }, iconName && icon(iconName), el("h2", {}, title)), children);
 }
 
-export function listRow({ title, description = "", leading = "file-text", trailing = null, href = null, selected = false }) {
-  return el(href ? "a" : "div", {
-    class: `list-row${selected ? " list-row-selected" : ""}`, href,
+export function strictTaskBadge(task) {
+  const meta = task.meta || task.record?.meta || {};
+  if (!(task.strict ?? (meta.completion_contract === "strict"))) return null;
+  const missing = task.strict_missing ?? ((task.status ?? meta.status) === "done" &&
+    !Object.hasOwn(meta, "completion") && !Object.hasOwn(meta, "evidence"));
+  return el("span", { class: `badge task-strict${missing ? " tone-waiting" : ""}`,
+    title: t("task.strictTitle") }, t(missing ? "task.strictMissing" : "task.strict"));
+}
+
+export function listRow({ title, description = "", leading = "file-text", trailing = null, href = null, selected = false,
+  record = null, task = null }) {
+  const superseded = record?.superseded_by;
+  const row = el(href ? "a" : "div", {
+    class: `list-row${selected ? " list-row-selected" : ""}${superseded ? " is-superseded" : ""}`, href,
     "aria-current": selected && href ? "page" : null,
   }, leading && icon(leading), el("div", { class: "list-row-content" },
     el("strong", {}, title), description && el("small", {}, description)), trailing);
+  if (superseded) row.append(el("span", { class: "badge record-superseded" }, t("record.superseded")));
+  const strict = task && strictTaskBadge(task);
+  if (strict) row.append(strict);
+  return row;
 }
 
 export function badge(value, category = "kind") {

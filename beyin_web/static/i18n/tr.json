@@ -1,4 +1,9 @@
 {
+  "record.superseded": "Eskidi",
+  "record.supersededBy": "Bunun yerine:",
+  "task.strict": "Katı",
+  "task.strictTitle": "Tamamlanması kanıt ister: Beyin'in tamamlama sözleşmesi",
+  "task.strictMissing": "Katı · kanıt yok",
   "meta.locale": "tr-TR",
   "shell.brand": "Beyin",
   "shell.documentTitle": "{page} · Beyin",

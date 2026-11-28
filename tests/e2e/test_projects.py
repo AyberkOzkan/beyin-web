@@ -189,7 +189,8 @@ class ProjectsTests(PageTestCase):
         self.assert_clean_text()
 
     def test_project_without_note(self) -> None:
-        (self.vault / "notes" / "atlas.md").unlink()
+        for name in ("atlas", "atlas-replacement", "atlas-superseded"):
+            (self.vault / "notes" / f"{name}.md").unlink()
         self.restart_server()
         self.open("#/projeler/atlas")
         self.filled("atlas")

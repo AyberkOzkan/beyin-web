@@ -93,7 +93,7 @@ def search(
     patterns = [(re.compile(r"\s+".join(re.escape(word) for word in folded.split(" "))), exact)
                 for folded, exact in terms]
     receipt_by_rid = {receipt.rid: receipt for receipt in receipts}
-    ranked: list[tuple[tuple[bool, int, int, float, str], dict[str, object]]] = []
+    ranked: list[tuple[tuple[bool, int, int, bool, float, str], dict[str, object]]] = []
     for record in snapshot.records.values():
         category = classify(record)
         if category in {"index", "rejected"} or (kind is not None and kind not in {record.kind, category}):
@@ -131,6 +131,6 @@ def search(
         if modified.utcoffset() is None:
             raise ValueError("Timestamps must be timezone-aware")
         rank = (not bool(title_matches), -exact_count, -(len(title_matches) + len(body_matches)),
-                -modified.astimezone(timezone.utc).timestamp(), record.rid)
+                record.superseded_by is not None, -modified.astimezone(timezone.utc).timestamp(), record.rid)
         ranked.append((rank, {**_summary(record), "snippet": snippet, "highlights": highlights}))
     return [result for _, result in sorted(ranked, key=lambda item: item[0])[:limit]]

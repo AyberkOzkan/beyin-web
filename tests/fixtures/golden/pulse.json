@@ -1,9 +1,7 @@
 {
-  "backup_view": null,
-  "read_only": false,
   "generation": 1,
   "scanned_at": "2026-01-12T16:00:00+03:00",
-  "records": 30,
+  "records": 32,
   "vault_name": "vault",
   "drawings": {
     "card-window": [
@@ -67,6 +65,8 @@
   "obsidian_uri": "obsidian://open?path=%2Fvault",
   "hidden_private": 3,
   "language": "tr",
+  "backup_view": null,
+  "read_only": false,
   "beyin": {
     "available": true,
     "stamp": null,

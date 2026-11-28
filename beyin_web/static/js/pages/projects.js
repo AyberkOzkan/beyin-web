@@ -147,7 +147,7 @@ async function loadProject(state) {
     else note.append(empty("note"));
     drawSection(state.sections[0], data.tasks, task => {
       const row = listRow({ title: task.title, description: task.next_action || "", leading: taskIcon(task.status),
-        href: `#/not/${encodeURIComponent(task.rid)}` });
+        href: `#/not/${encodeURIComponent(task.rid)}`, record: task.record, task });
       row.classList.add("projects-task");
       row.dataset.status = task.status || "unknown";
       const status = ["done", "active", "waiting", "blocked", "inbox", "cancelled"].includes(task.status) ? task.status : "unknown";
@@ -155,7 +155,7 @@ async function loadProject(state) {
       row.querySelector(".icon").classList.add(`tone-${status}`);
       return row;
     });
-    drawSection(state.sections[1], data.knowledge, record => listRow({ title: record.title,
+    drawSection(state.sections[1], data.knowledge, record => listRow({ title: record.title, record,
       leading: "book-open", href: `#/not/${encodeURIComponent(record.rid)}` }));
     drawSection(state.sections[2], data.receipts.slice(0, 5), receipt => {
       const date = receipt.time?.slice(0, 10);

@@ -36,10 +36,15 @@ if TYPE_CHECKING:
     from beyin_web.http.server import BeyinHTTPServer, RequestHandler
 
 
-def record_summary(record: Record) -> dict[str, object]:
+def record_summary(record: Record, snapshot: VaultSnapshot | None = None) -> dict[str, object]:
+    replacement = snapshot.records.get(record.superseded_by) if snapshot and record.superseded_by else None
+    superseded_by = {"rid": replacement.rid, "title": replacement.title} if replacement else (
+        {"rid": record.superseded_by, "title": record.superseded_by_title}
+        if snapshot is None and record.superseded_by and record.superseded_by_title is not None else None)
     return {"rid": record.rid, "title": record.title, "kind": record.kind,
             "project": record.project, "path": record.path,
-            "mtime": record.mtime.isoformat(), "excerpt": record.excerpt}
+            "mtime": record.mtime.isoformat(), "excerpt": record.excerpt,
+            "superseded_by": superseded_by}
 
 
 def _json(value: object) -> object:
@@ -254,7 +259,10 @@ class API:
 
     @staticmethod
     def _task(task: Task, snapshot: VaultSnapshot) -> dict[str, object]:
-        return {**_fields(task), "record": record_summary(snapshot.records[task.rid])}
+        record = snapshot.records[task.rid]
+        return {**_fields(task), "record": record_summary(record, snapshot),
+                "strict_missing": task.strict and task.status == "done"
+                and "completion" not in record.meta and "evidence" not in record.meta}
 
     @staticmethod
     def _receipt(receipt: Receipt, snapshot: VaultSnapshot, tz: tzinfo) -> dict[str, object]:
@@ -263,7 +271,7 @@ class API:
                 "summary": receipt.summary, "learned": receipt.learned, "projects": receipt.projects,
                 "project_inferred": receipt.project_inferred,
                 "withheld_private": receipt.withheld_private,
-                "refs": [record_summary(snapshot.records[rid]) for rid in receipt.ref_rids]}
+                "refs": [record_summary(snapshot.records[rid], snapshot) for rid in receipt.ref_rids]}
 
     @staticmethod
     def _card(card: SessionCard, tz: tzinfo) -> dict[str, object]:
@@ -305,7 +313,7 @@ class API:
             knowledge = cast(dict[str, object], result["knowledge"])
             worked = cast(list[dict[str, object]], knowledge["most_worked"])
             knowledge["most_worked"] = [
-                {"record": record_summary(snapshot.records[cast(str, item["rid"])]), "receipts": item["receipts"]}
+                {"record": record_summary(snapshot.records[cast(str, item["rid"])], snapshot), "receipts": item["receipts"]}
                 for item in worked
             ]
             return result
@@ -333,9 +341,9 @@ class API:
             if project is None:
                 raise APIError(404, "not_found")
             note = snapshot.records.get(project.note_rid) if project.note_rid else None
-            return {"project": project, "note": {**record_summary(note), "body": note.body} if note else None,
+            return {"project": project, "note": {**record_summary(note, snapshot), "body": note.body} if note else None,
                     "tasks": [self._task(task, snapshot) for task in models.tasks if task.rid in project.task_rids],
-                    "knowledge": [record_summary(snapshot.records[rid]) for rid in project.knowledge_rids],
+                    "knowledge": [record_summary(snapshot.records[rid], snapshot) for rid in project.knowledge_rids],
                     "receipts": [self._receipt(receipt, snapshot, tz) for rid in project.receipt_rids[:5]
                                  for receipt in models.receipts if receipt.rid == rid]}
         if path == "tasks":
@@ -357,16 +365,16 @@ class API:
             groups: dict[str | None, list[dict[str, object]]] = {}
             for record in sorted(snapshot.records.values(), key=lambda item: (item.title, item.path)):
                 if classify(record) == "knowledge":
-                    groups.setdefault(record.project, []).append({**record_summary(record),
+                    groups.setdefault(record.project, []).append({**record_summary(record, snapshot),
                                                                   "summary": summaries.get(record.rid, record.excerpt)})
             return {"groups": [{"project": project, "records": groups[project]}
                                for project in sorted(groups, key=lambda item: (item is not None, item or ""))]}
         if path.startswith("records/"):
             record = self._record(snapshot, path[len("records/"):])
-            return {**record_summary(record), "meta": record.meta, "body": record.body,
+            return {**record_summary(record, snapshot), "meta": record.meta, "body": record.body,
                     "obsidian_uri": obsidian_uri(str(self.server.settings.vault), record.path),
-                    "links_out": [record_summary(snapshot.records[rid]) for rid in models.links.outgoing.get(record.rid, ())],
-                    "links_in": [record_summary(snapshot.records[rid]) for rid in models.links.incoming.get(record.rid, ())],
+                    "links_out": [record_summary(snapshot.records[rid], snapshot) for rid in models.links.outgoing.get(record.rid, ())],
+                    "links_in": [record_summary(snapshot.records[rid], snapshot) for rid in models.links.incoming.get(record.rid, ())],
                     "unresolved": models.links.unresolved.get(record.rid, ()),
                     "receipts": [self._receipt(receipt, snapshot, tz) for receipt in models.receipts if record.rid in receipt.ref_rids],
                     "wikilinks": {target: models.targets[target] for target in _targets(record.body) if target in models.targets}}
@@ -390,7 +398,7 @@ class API:
             result = journal.day(selected, models.receipts, models.companion.cards, snapshot, tz)
             return {**result, "receipts": [self._receipt(receipt, snapshot, tz) for receipt in result["receipts"]],
                     "cards": [self._card(card, tz) for card in result["cards"]],
-                    "changed": [record_summary(record) for record in result["changed"]]}
+                    "changed": [record_summary(record, snapshot) for record in result["changed"]]}
         if path == "journal/heatmap":
             weeks = self._integer(params, "weeks", 20, 520, 0)
             # The client must not guess the date from its own clock or zone.
@@ -426,7 +434,7 @@ class API:
             if mode == "local":
                 results = search(snapshot, models.receipts, params.get("q", ""), kind=kind,
                                  project=params.get("project") or None, limit=limit)
-                return {"results": [{**record_summary(snapshot.records[result["rid"]]),
+                return {"results": [{**record_summary(snapshot.records[result["rid"]], snapshot),
                                      "snippet": result["snippet"], "highlights": result["highlights"]} for result in results]}
             try:
                 context = self.server.runtime.context(params.get("q", ""), project=params.get("project") or None, limit=limit)
@@ -449,7 +457,7 @@ class API:
                     text = item.get("text", "")
                     if not isinstance(text, str):
                         raise APIError(503, "runtime_unavailable")
-                    results.append({**record_summary(record), "text": text})
+                    results.append({**record_summary(record, snapshot), "text": text})
             return {"results": results[:limit], "abstained": context.get("abstained", False),
                     "stale_count": context.get("stale_count", 0), "omitted": omitted}
         if path == "memory":
@@ -461,7 +469,7 @@ class API:
                 decisions.append({**vars(decision), "project": project})
             identities = [snapshot.records[rid] for rid in (companion.core_rid, companion.soul_rid) if rid]
             return {"identity": {"structured": False, "raw": "\n\n".join(record.body for record in identities),
-                                 "records": [{**record_summary(record), "body": record.body} for record in identities]},
+                                 "records": [{**record_summary(record, snapshot), "body": record.body} for record in identities]},
                     "rules": {"structured": companion.rules.structured, "raw": companion.rules.raw, "items": companion.rules.rules},
                     "last_session": {"structured": companion.cards.structured, "raw": companion.cards.raw,
                                      "card": self._card(companion.cards[0], tz) if companion.cards else None},
@@ -633,9 +641,9 @@ class API:
             window = {"at": at.isoformat(), "clamped": clamped,
                       "receipts": {"total": len(receipts),
                                    "items": [self._receipt(receipt, snapshot, tz) for receipt in receipts[:10]]},
-                      "changed": {"total": len(changed), "items": [record_summary(record) for record in changed[:10]]},
+                      "changed": {"total": len(changed), "items": [record_summary(record, snapshot) for record in changed[:10]]},
                       "unreceipted": {"total": len(unreceipted),
-                                       "items": [record_summary(record) for record in unreceipted[:10]]}}
+                                       "items": [record_summary(record, snapshot) for record in unreceipted[:10]]}}
         categories = {name: [record for record in records if classify(record) == kind]
                       for name, kind in (("notes", "note"), ("knowledge", "knowledge"))}
         categories["open_tasks"] = [snapshot.records[task.rid] for task in models.tasks if task.status in OPEN_STATUSES]
@@ -656,7 +664,7 @@ class API:
                     except ValueError:
                         continue
                     if due_date >= now.date():
-                        upcoming.append({"record": record_summary(record), "field": field, "date": due_date.isoformat(), "value": due.isoformat()})
+                        upcoming.append({"record": record_summary(record, snapshot), "field": field, "date": due_date.isoformat(), "value": due.isoformat()})
         upcoming.sort(key=lambda item: (item["date"], item["record"]["rid"], item["field"]))
         week = journal.heatmap(1, now.date(), models.receipts, tz)
         week_start = now.date() - timedelta(days=now.weekday())
@@ -665,7 +673,7 @@ class API:
                 "counts": counts, "threads": models.companion.threads.active,
                 "projects": [{**_fields(project), "note_count": sum(record.project == project.name for record in records if classify(record) == "note")} for project in projects],
                 "tasks": [self._task(task, snapshot) for task in models.tasks if task.status in {"active", "waiting", "blocked"}],
-                "recent": [record_summary(record) for record in sorted(records, key=lambda record: (-record.mtime.timestamp(), record.path))[:5]],
+                "recent": [record_summary(record, snapshot) for record in sorted(records, key=lambda record: (-record.mtime.timestamp(), record.path))[:5]],
                 "week": {"days": week, "receipts": sum(week.values()), "changed": sum(week_start <= record.mtime.astimezone(tz).date() <= now.date() for record in records)},
                 "upcoming": upcoming, "since": window}
 

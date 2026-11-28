@@ -12,6 +12,7 @@
           "path": "knowledge/concepts/kavram-iki.md",
           "mtime": "2026-01-06T09:00:00+00:00",
           "excerpt": "Bu bilgi notunun proje alanı yoktur.",
+          "superseded_by": null,
           "summary": "Projesiz kavramın özeti."
         }
       ]
@@ -27,6 +28,7 @@
           "path": "knowledge/concepts/kavram-bir.md",
           "mtime": "2026-01-05T15:00:00+00:00",
           "excerpt": "Atlas projesinde küçük adımların sonucu izlenir.",
+          "superseded_by": null,
           "summary": "Atlas için temel kavramın özeti."
         }
       ]

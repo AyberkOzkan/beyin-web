@@ -3,7 +3,7 @@ import { el, icon } from "../dom.js";
 import { t, formatDate, formatTime } from "../i18n.js";
 import { mountMarkdown } from "../markdown.js";
 import { withoutLeadingTitle } from "../pages/knowledge-model.js";
-import { badge, emptyState, errorState, skeleton } from "./index.js";
+import { badge, emptyState, errorState, skeleton, strictTaskBadge } from "./index.js";
 import { createContextPanel } from "./context-panel.js";
 import { recordKind } from "../pages/knowledge-model.js";
 import { taskHandoff } from "../handoff.js";
@@ -97,8 +97,19 @@ export function createReader(record) {
     record.project && el("a", { href: `#/projeler/${encodeURIComponent(record.project)}` }, record.project),
     el("time", { datetime: record.mtime, title: t("knowledge.modified"), class: "muted" },
       t("knowledge.dateTime", { date: formatDate(record.mtime), time: formatTime(record.mtime) })));
+  if (record.superseded_by) {
+    metadata.append(el("span", { class: "badge record-superseded" }, t("record.superseded")));
+  }
+  if (record.kind === "task") {
+    const strict = strictTaskBadge(record);
+    if (strict) metadata.append(strict);
+  }
   root.append(el("header", { class: "reader-header" }, el("h2", { class: "reader-title" }, record.title), menu),
     metadata, path, feedback);
+  if (record.superseded_by) {
+    root.append(el("p", { class: "reader-superseded-by" }, t("record.supersededBy"), " ",
+      el("a", { href: `#/not/${encodeURIComponent(record.superseded_by.rid)}` }, record.superseded_by.title)));
+  }
   const body = el("div", { class: "reader-body" });
   if (!record.body && record.meta?.withheld_private > 0) {
     body.append(el("p", {}, el("em", { class: "muted" },

@@ -75,6 +75,8 @@ class Record:
     body: str
     excerpt: str
     role: str | None
+    superseded_by: str | None = None
+    superseded_by_title: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "meta", _freeze(self.meta))
@@ -258,3 +260,101 @@ def build_record(
         visibility=visibility, mtime=mtime, meta=remaining, body=body,
         excerpt=_excerpt(body), role=_memory_role(path, companion_dir),
     ), None
+
+
+def _path(value: str) -> str:
+    value = value.replace("\\", "/").strip("/").casefold()
+    return value[:-3] if value.endswith(".md") else value
+
+
+def _untrusted(record: Record) -> bool:
+    return (record.kind == "untrusted" or record.meta.get("trust") == "untrusted"
+            or record.meta.get("trusted") is False)
+
+
+def _components(graph: Mapping[str, set[str]]) -> dict[str, int]:
+    """Find strongly connected components without a recursion depth limit."""
+    reverse: dict[str, set[str]] = {rid: set() for rid in graph}
+    for source, targets in graph.items():
+        for target in targets:
+            reverse[target].add(source)
+    visited: set[str] = set()
+    finished: list[str] = []
+    for start in graph:
+        if start in visited:
+            continue
+        visited.add(start)
+        stack = [(start, iter(graph[start]))]
+        while stack:
+            source, targets = stack[-1]
+            target = next(targets, None)
+            if target is None:
+                finished.append(source)
+                stack.pop()
+            elif target not in visited:
+                visited.add(target)
+                stack.append((target, iter(graph[target])))
+    components: dict[str, int] = {}
+    for start in reversed(finished):
+        if start in components:
+            continue
+        component = len(components)
+        pending = [start]
+        components[start] = component
+        while pending:
+            for target in reverse[pending.pop()]:
+                if target not in components:
+                    components[target] = component
+                    pending.append(target)
+    return components
+
+
+def resolve_supersedes(records: Mapping[str, Record] | Iterable[Record]) -> dict[str, str]:
+    """Return old RID to replacement RID using exact, trusted, acyclic references."""
+    items = list(records.values() if isinstance(records, Mapping) else records)
+    by_rid = {record.rid: record for record in items}
+    ids: dict[str, str] = {}
+    paths: dict[str, str] = {}
+    names: dict[str, list[str]] = {}
+    for record in sorted(items, key=lambda item: item.rid):
+        identity = record.meta.get("id")
+        if isinstance(identity, str):
+            ids.setdefault(identity, record.rid)
+        path = _path(record.path)
+        paths.setdefault(path, record.rid)
+        names.setdefault(path.rsplit("/", 1)[-1], []).append(record.rid)
+
+    def resolve(value: str) -> str | None:
+        if value in ids:
+            return ids[value]
+        path = _path(value)
+        if path in paths:
+            return paths[path]
+        if value.startswith("[[") and value.endswith("]]"):
+            path = _path(value[2:-2].split("|", 1)[0])
+            if path in paths:
+                return paths[path]
+        candidates = names.get(path.rsplit("/", 1)[-1], [])
+        return candidates[0] if len(candidates) == 1 else None
+
+    graph: dict[str, set[str]] = {record.rid: set() for record in items}
+    for record in items:
+        if _untrusted(record):
+            continue
+        values = record.meta.get("supersedes")
+        values = [values] if isinstance(values, str) else values
+        if not isinstance(values, (list, tuple)):
+            continue
+        for value in values:
+            if not isinstance(value, str):
+                continue
+            old = resolve(value)
+            if old is not None and old != record.rid and not _untrusted(by_rid[old]):
+                graph[old].add(record.rid)
+    components = _components(graph)
+    result: dict[str, str] = {}
+    for old, candidates in graph.items():
+        eligible = [rid for rid in candidates if components[old] != components[rid]]
+        if eligible:
+            result[old] = max(eligible, key=lambda rid: (by_rid[rid].mtime, rid))
+    return result

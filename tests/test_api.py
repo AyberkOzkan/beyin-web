@@ -43,6 +43,54 @@ class APITests(unittest.TestCase):
         self.assertNotIn(self.vault.as_posix(), content)
         return payload
 
+    def test_superseded_summary_and_equal_score_search_order(self) -> None:
+        for name in ("atlas-superseded", "atlas-replacement"):
+            path = self.vault / "notes" / f"{name}.md"
+            path.write_text(path.read_text(encoding="utf-8").replace("kind: note", "kind: fact"), encoding="utf-8")
+        old_rid = make_rid("notes/atlas-superseded.md")
+        new_rid = make_rid("notes/atlas-replacement.md")
+        replacement = {"rid": new_rid, "title": "Sürüm karşılaştırması"}
+        self.assertEqual(self.payload("/records/" + old_rid)["superseded_by"], replacement)
+        self.assertIsNone(self.payload("/records/" + new_rid)["superseded_by"])
+        snapshot = self.server.source.snapshot()
+        self.assertEqual(api.record_summary(snapshot.records[old_rid], snapshot)["superseded_by"], replacement)
+        self.assertEqual(api.record_summary(snapshot.records[old_rid])["superseded_by"], replacement)
+        for records in (
+            self.payload("/projects/atlas")["knowledge"],
+            [record for group in self.payload("/knowledge")["groups"] for record in group["records"]],
+        ):
+            summary = next(record for record in records if record["rid"] == old_rid)
+            self.assertEqual(summary["superseded_by"], replacement)
+        # A newer mtime on the old note must not win an otherwise equal score.
+        for name, at in (("atlas-superseded", NOW + timedelta(days=1)), ("atlas-replacement", NOW)):
+            os.utime(self.vault / "notes" / f"{name}.md", (at.timestamp(), at.timestamp()))
+        results = self.payload("/search?q=" + quote("sürüm karşılaştırması"))["results"]
+        self.assertEqual([record["rid"] for record in results], [new_rid, old_rid])
+        self.assertEqual(results[1]["superseded_by"], replacement)
+
+    def test_fixture_search_filters_are_not_truncated_by_the_default_limit(self) -> None:
+        results = self.payload("/search?q=Atlas")["results"]
+        notes = [record for record in results if record["kind"] == "note"]
+        filtered = self.payload("/search?q=Atlas&kind=note")["results"]
+        self.assertEqual([record["rid"] for record in filtered], [record["rid"] for record in notes])
+        scoped = self.payload("/search?q=Atlas&kind=note&project=atlas")["results"]
+        self.assertEqual([record["rid"] for record in scoped],
+                         [record["rid"] for record in notes if record["project"] == "atlas"])
+
+    def test_strict_task_summary_preserves_evidence_presence(self) -> None:
+        snapshot = self.server.source.snapshot()
+        rid = make_rid("tasks/atlas-a1.md")
+        base = snapshot.records[rid]
+        cases = (({}, True), ({"completion": None}, False), ({"evidence": []}, False))
+        for evidence, missing in cases:
+            with self.subTest(evidence=evidence):
+                record = replace(base, meta={**base.meta, "completion_contract": "strict", "status": "done", **evidence})
+                altered = replace(snapshot, records={rid: record})
+                task = api.build_tasks(altered)[0]
+                payload = api.API._task(task, altered)
+                self.assertTrue(payload["strict"])
+                self.assertIs(payload["strict_missing"], missing)
+
     def test_all_golden_responses_and_privacy(self) -> None:
         for name, endpoint in ENDPOINTS.items():
             with self.subTest(endpoint=endpoint):

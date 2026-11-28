@@ -7,6 +7,7 @@
   "path": "notes/atlas.md",
   "mtime": "2026-01-05T08:00:00+00:00",
   "excerpt": "Atlas, Deniz'in Ocak 2026 için hazırladığı sentetik projedir.",
+  "superseded_by": null,
   "meta": {},
   "body": "# Atlas\n\nAtlas, Deniz'in Ocak 2026 için hazırladığı sentetik projedir.\n\n[[kavram-bir]] temel bilgiyi, [[atlas-a2|ikinci aşama]] tamamlanan görevi gösterir.\n[[kavram-iki#Bölüm]] bir başlığa gider; [[olmayan-not]] ve [[gizli]] çözülmez.\n\n```text\n[[kod-icinde]]\n```\n",
   "obsidian_uri": "obsidian://open?path=%2Fvault%2Fnotes%2Fatlas.md",
@@ -18,7 +19,8 @@
       "project": "atlas",
       "path": "knowledge/concepts/kavram-bir.md",
       "mtime": "2026-01-05T15:00:00+00:00",
-      "excerpt": "Atlas projesinde küçük adımların sonucu izlenir."
+      "excerpt": "Atlas projesinde küçük adımların sonucu izlenir.",
+      "superseded_by": null
     },
     {
       "rid": "f202c75b1940",
@@ -27,7 +29,8 @@
       "project": null,
       "path": "knowledge/concepts/kavram-iki.md",
       "mtime": "2026-01-06T09:00:00+00:00",
-      "excerpt": "Bu bilgi notunun proje alanı yoktur."
+      "excerpt": "Bu bilgi notunun proje alanı yoktur.",
+      "superseded_by": null
     },
     {
       "rid": "95f7f782de5c",
@@ -36,7 +39,8 @@
       "project": "atlas",
       "path": "tasks/atlas-a2.md",
       "mtime": "2026-01-01T00:00:00+00:00",
-      "excerpt": "Atlas projesi için 2. sentetik görev."
+      "excerpt": "Atlas projesi için 2. sentetik görev.",
+      "superseded_by": null
     }
   ],
   "links_in": [
@@ -47,7 +51,8 @@
       "project": null,
       "path": "knowledge/concepts/kavram-iki.md",
       "mtime": "2026-01-06T09:00:00+00:00",
-      "excerpt": "Bu bilgi notunun proje alanı yoktur."
+      "excerpt": "Bu bilgi notunun proje alanı yoktur.",
+      "superseded_by": null
     }
   ],
   "unresolved": [
@@ -76,7 +81,8 @@
           "project": "atlas",
           "path": "notes/atlas.md",
           "mtime": "2026-01-05T08:00:00+00:00",
-          "excerpt": "Atlas, Deniz'in Ocak 2026 için hazırladığı sentetik projedir."
+          "excerpt": "Atlas, Deniz'in Ocak 2026 için hazırladığı sentetik projedir.",
+          "superseded_by": null
         }
       ]
     },
@@ -101,7 +107,8 @@
           "project": "atlas",
           "path": "knowledge/concepts/kavram-bir.md",
           "mtime": "2026-01-05T15:00:00+00:00",
-          "excerpt": "Atlas projesinde küçük adımların sonucu izlenir."
+          "excerpt": "Atlas projesinde küçük adımların sonucu izlenir.",
+          "superseded_by": null
         },
         {
           "rid": "df96cd83303a",
@@ -110,7 +117,8 @@
           "project": "atlas",
           "path": "notes/atlas.md",
           "mtime": "2026-01-05T08:00:00+00:00",
-          "excerpt": "Atlas, Deniz'in Ocak 2026 için hazırladığı sentetik projedir."
+          "excerpt": "Atlas, Deniz'in Ocak 2026 için hazırladığı sentetik projedir.",
+          "superseded_by": null
         }
       ]
     },
@@ -135,7 +143,8 @@
           "project": "atlas",
           "path": "notes/atlas.md",
           "mtime": "2026-01-05T08:00:00+00:00",
-          "excerpt": "Atlas, Deniz'in Ocak 2026 için hazırladığı sentetik projedir."
+          "excerpt": "Atlas, Deniz'in Ocak 2026 için hazırladığı sentetik projedir.",
+          "superseded_by": null
         }
       ]
     }

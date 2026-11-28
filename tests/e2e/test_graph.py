@@ -156,10 +156,14 @@ class GraphTests(PageTestCase):
         self.assertEqual(self.query()["receipt"], ["1"])
         self.choose("#graph-kind", "note")
         self.choose("#graph-project", "atlas")
-        self.wait_until(lambda driver: self.counts()[0] == 1)
+        self.wait_until(lambda driver: self.counts()[0] == 3)
+        expected_notes = {make_rid(f"notes/{name}.md")
+                          for name in ("atlas", "atlas-replacement", "atlas-superseded")}
+        self.assertEqual({node.get_attribute("data-rid") for node in self.all(".graph-node-list button")},
+                         expected_notes)
         self.assertEqual(self.query(), {"tur": ["note"], "proje": ["atlas"], "receipt": ["1"], "yalniz": ["0"]})
         self.driver.refresh()
-        self.wait_until(lambda driver: self.counts()[0] == 1)
+        self.wait_until(lambda driver: self.counts()[0] == 3)
         self.assertEqual(self.wait_for("#graph-kind").get_attribute("value"), "note")
         self.assertEqual(self.wait_for("#graph-project").get_attribute("value"), "atlas")
         self.assertTrue(self.wait_for("#graph-receipts").is_selected())
@@ -167,7 +171,7 @@ class GraphTests(PageTestCase):
         self.wait_for("#graph-connected").click()
         self.wait_for(".graph-area .state")
         self.driver.back()
-        self.wait_until(lambda driver: self.counts()[0] == 1)
+        self.wait_until(lambda driver: self.counts()[0] == 3)
         self.assertFalse(self.wait_for("#graph-connected").is_selected())
         self.assert_clean_text()
 

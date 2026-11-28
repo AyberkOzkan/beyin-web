@@ -38,6 +38,15 @@ class TaskTests(unittest.TestCase):
         self.assertIsNone(tasks["atlas-a1"].next_action)
         self.assertEqual(tasks["atlas-a3"].title, "Atlas A3: Örnekleri doğrula")
 
+    def test_strict_completion_contract(self) -> None:
+        rid = make_rid("tasks/atlas-a1.md")
+        base = self.snapshot.records[rid]
+        for contract, expected in (("strict", True), ("Strict", False), (None, False), (True, False)):
+            with self.subTest(contract=contract):
+                record = replace(base, meta={**base.meta, "completion_contract": contract})
+                task = build_tasks(replace(self.snapshot, records={rid: record}))[0]
+                self.assertIs(task.strict, expected)
+
     def test_checklist_counts_and_open_tilde(self) -> None:
         rid = make_rid("tasks/atlas-a3.md")
         original = next(task for task in build_tasks(self.snapshot) if task.rid == rid)

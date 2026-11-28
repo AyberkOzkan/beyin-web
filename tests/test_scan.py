@@ -34,6 +34,23 @@ class ScanTests(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
         return path
 
+    def test_supersedes_is_derived_from_visible_snapshot_and_refreshed(self) -> None:
+        self.write("p28/old.md", "---\nid: p28-old\n---\n# Old\n")
+        self.write("p28/new.md", "---\nsupersedes: p28-old\n---\n# New\n")
+        old_rid, new_rid = make_rid("p28/old.md"), make_rid("p28/new.md")
+        snapshot = self.source.snapshot()
+        self.assertEqual(snapshot.records[old_rid].superseded_by, new_rid)
+        self.write("p28/new.md", "---\nvisibility: private\nsupersedes: p28-old\n---\n# New\n")
+        refreshed = self.source.snapshot()
+        self.assertIsNone(refreshed.records[old_rid].superseded_by)
+        self.assertNotIn(new_rid, refreshed.records)
+        self.assertEqual(snapshot.records[old_rid].superseded_by, new_rid)
+        self.write("p28/old.md", "---\nid: p28-old\nvisibility: private\n---\n# Old\n")
+        self.write("p28/new.md", "---\nsupersedes: p28-old\n---\n# New\n")
+        hidden = self.source.snapshot()
+        self.assertNotIn(old_rid, hidden.records)
+        self.assertIsNone(hidden.records[new_rid].superseded_by)
+
     def add_many_notes(self) -> list[Path]:
         return [self.write(f"many/note-{index:02d}.md", f"# Note {index}\n") for index in range(40)]
 

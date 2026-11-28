@@ -54,6 +54,57 @@ class KnowledgeTests(PageTestCase):
         self.wait_for(f'.record-reader[data-rid="{first["rid"]}"]')
         self.assertEqual(len(self.all(".knowledge-list a")), 1)
 
+    def test_superseded_notes_and_strict_task_badges(self) -> None:
+        for name in ("atlas-superseded", "atlas-replacement"):
+            path = self.vault / "notes" / f"{name}.md"
+            path.write_text(path.read_text(encoding="utf-8").replace("kind: note", "kind: fact"), encoding="utf-8")
+        strict_path = "tasks/p28-strict.md"
+        (self.vault / strict_path).write_text(
+            "---\nkind: task\nproject: atlas\nstatus: done\ncompletion_contract: strict\n"
+            "title: Strict completion\n---\n# Strict completion\n", encoding="utf-8",
+        )
+        self.restart_server()
+        old_rid = make_rid("notes/atlas-superseded.md")
+        new_rid = make_rid("notes/atlas-replacement.md")
+        self.open("#/projeler/atlas")
+        row = self.wait_for(f'a.list-row.is-superseded[href="#/not/{old_rid}"]')
+        self.assertIn(self.messages["record.superseded"], row.text)
+        self.assertEqual(self.driver.execute_script("return getComputedStyle(arguments[0]).filter", row), "opacity(0.62)")
+        row.click()
+        self.wait_for(f'.record-reader[data-rid="{old_rid}"]')
+        self.assertEqual(self.text(".reader-metadata .record-superseded"), self.messages["record.superseded"])
+        self.assertIn(self.messages["record.supersededBy"], self.text(".reader-superseded-by"))
+        link = self.wait_for(".reader-superseded-by a")
+        self.assertTrue(link.get_attribute("href").endswith("#/not/" + new_rid))
+        self.assertEqual(link.text, "Sürüm karşılaştırması")
+        link.click()
+        self.wait_for(f'.record-reader[data-rid="{new_rid}"]')
+        self.assertEqual(self.all(".reader-superseded-by"), [])
+        self.open("#/projeler/atlas")
+        strict_rid = make_rid(strict_path)
+        badge = self.wait_for(f'.projects-task[href="#/not/{strict_rid}"] .task-strict')
+        self.assertEqual(badge.text, self.messages["task.strictMissing"])
+        self.assertEqual(badge.get_attribute("title"), self.messages["task.strictTitle"])
+        self.assertIn("tone-waiting", badge.get_attribute("class"))
+        badge.click()
+        self.wait_for(f'.record-reader[data-rid="{strict_rid}"]')
+        self.assertEqual(self.text(".reader-metadata .task-strict"), self.messages["task.strictMissing"])
+        self.assertEqual(self.console_errors(), [])
+        note = self.vault / strict_path
+        note.write_text(note.read_text(encoding="utf-8").replace("status: done", "status: done\nevidence: []"),
+                        encoding="utf-8")
+        self.restart_server()
+        self.open("#/projeler/atlas")
+        badge = self.wait_for(f'.projects-task[href="#/not/{strict_rid}"] .task-strict')
+        self.assertEqual(badge.text, self.messages["task.strict"])
+        self.assertNotIn("tone-waiting", badge.get_attribute("class"))
+        badge.click()
+        self.wait_for(f'.record-reader[data-rid="{strict_rid}"]')
+        self.assertEqual(self.text(".reader-metadata .task-strict"), self.messages["task.strict"])
+        self.assertEqual(self.console_errors(), [])
+        self.assert_no_overflow()
+        self.assert_clean_text()
+
     def test_concept_markdown_and_context(self) -> None:
         rid = self.open_record("knowledge/concepts/kavram-bir.md", "bilgi")
         self.assertIn("Bekliyor", self.text(".reader-body table"))

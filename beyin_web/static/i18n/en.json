@@ -1,4 +1,9 @@
 {
+  "record.superseded": "Superseded",
+  "record.supersededBy": "Replaced by:",
+  "task.strict": "Strict",
+  "task.strictTitle": "Completion requires evidence: Beyin's completion contract",
+  "task.strictMissing": "Strict · no evidence",
   "meta.locale": "en-GB",
   "shell.brand": "Beyin",
   "shell.documentTitle": "{page} · Beyin",

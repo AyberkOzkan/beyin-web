@@ -84,3 +84,5 @@ a.button { color: var(--ink); text-decoration: none; }
 .quick-jump-label { min-width: 0; overflow-wrap: anywhere; }
 .quick-jump-kind { margin-left: auto; flex-shrink: 0; font-size: .85em; color: var(--ink-soft); }
 .quick-jump-message { padding: 10px; color: var(--ink-soft); }
+
+.list-row.is-superseded { filter: opacity(0.62); }

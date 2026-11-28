@@ -14,7 +14,8 @@ from typing import Protocol, TypeVar
 
 from beyin_web.vault.frontmatter import declares_private, parse_frontmatter
 from beyin_web.vault.records import (
-    Record, _memory_role, _normalize_path, _ref_key, build_record, receipt_ref_index, with_receipt_titles,
+    Record, _memory_role, _normalize_path, _ref_key, build_record, receipt_ref_index, resolve_supersedes,
+    with_receipt_titles,
 )
 from beyin_web.vault.sensitive import sensitive_path
 
@@ -285,10 +286,16 @@ class MarkdownSource:
                                          meta=meta)
                     records[record.rid] = record
                 generation = self._snapshot.generation + 1 if self._snapshot else 1
+                # Project names are only known once every record is read; receipt titles drop them here.
+                records = with_receipt_titles(records)
+                superseded = resolve_supersedes(records)
+                records = {rid: replace(record, superseded_by=superseded[rid],
+                                        superseded_by_title=records[superseded[rid]].title)
+                           if rid in superseded else record
+                           for rid, record in records.items()}
                 self._snapshot = VaultSnapshot(
                     generation=generation, scanned_at=datetime.now(timezone.utc), root=self._root,
-                    # Project names are only known once every record is read; receipt titles drop them here.
-                    records=with_receipt_titles(records),
+                    records=records,
                     companion_dir=companion,
                     hidden_private=len(hidden),
                     warnings=warnings,

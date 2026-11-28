@@ -95,7 +95,7 @@
   ],
   "knowledge": {
     "counts": {
-      "notes": 7,
+      "notes": 9,
       "knowledge": 2,
       "tasks": 7,
       "receipts": 6,
@@ -104,7 +104,7 @@
     "by_project": [
       {
         "project": "atlas",
-        "notes": 1,
+        "notes": 3,
         "knowledge": 1
       },
       {
@@ -127,7 +127,8 @@
           "project": "atlas",
           "path": "notes/atlas.md",
           "mtime": "2026-01-05T08:00:00+00:00",
-          "excerpt": "Atlas, Deniz'in Ocak 2026 için hazırladığı sentetik projedir."
+          "excerpt": "Atlas, Deniz'in Ocak 2026 için hazırladığı sentetik projedir.",
+          "superseded_by": null
         },
         "receipts": 3
       },
@@ -139,7 +140,8 @@
           "project": "atlas",
           "path": "knowledge/concepts/kavram-bir.md",
           "mtime": "2026-01-05T15:00:00+00:00",
-          "excerpt": "Atlas projesinde küçük adımların sonucu izlenir."
+          "excerpt": "Atlas projesinde küçük adımların sonucu izlenir.",
+          "superseded_by": null
         },
         "receipts": 1
       }

@@ -61,12 +61,12 @@
     }
   ],
   "hidden_private": 3,
-  "records": 30,
+  "records": 32,
   "counts": {
     "index": 2,
     "knowledge": 2,
     "memory": 5,
-    "note": 7,
+    "note": 9,
     "receipt": 6,
     "rejected": 1,
     "task": 7
