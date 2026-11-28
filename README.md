@@ -127,6 +127,7 @@ Bir güvenlik açığı bulursan herkese açık issue yerine deponun **Security*
 | `--vault YOL` | Okunacak vault klasörü; boşluk içeren yolları tırnakla. |
 | `--port SAYI` | Başlangıç portu; varsayılan 7373. Doluysa sonraki 20 porta kadar boş port aranır. `0` boş port seçtirir. |
 | `--open` | Tarayıcıyı giriş adresiyle açar. |
+| `--browser-tab` | Uygulama penceresi yerine tarayıcı sekmesinde açar (bu açılış için). |
 | `--idle-exit DAKİKA` | Bu süre boyunca arayüz kullanılmazsa kapanır (pozitif tam sayı). Varsayılan kapalı. Açık bir sekmenin kendi güncellemeleri süreyi uzatmaz; fareyle, dokunarak ya da klavyeyle kullanılan sekme uzatır. |
 | `--no-token` | Belirteç ve çerez denetimini kapatır; yalnızca tek kullanıcılı makine için. |
 | `--no-beyin` | Yalın kipi zorlar; Beyin CLI'ı çağrılmaz. |
@@ -159,6 +160,7 @@ Kurulum bu dosyayı senin yerine yazar; elle de oluşturabilirsin:
 | `read_only` | `true` ise vault'a yazılmaz (`--read-only` ile aynı). |
 | `language` | `"tr"` ya da `"en"`; arayüzün varsayılan dili. `--lang` önceliklidir. |
 | `backup_dir` | Yedeklerin yazılacağı klasör (mutlak yol). `--backup-dir` önceliklidir. |
+| `app_window` | Varsayılan `true`: ayrı uygulama penceresi açar. `false` tarayıcı sekmesi açar; `--browser-tab` o açılış için önceliklidir. |
 
 ```json
 {
@@ -244,6 +246,15 @@ python scripts/measure.py VAULT --api --no-beyin --repeat 20 --idle 60
 [Kurulum rehberi](docs/INSTALL.md) · [Performans raporu](docs/PERFORMANCE.md) · [Neler değişti](CHANGELOG.md) · Lisans: [MIT](LICENSE) · [Köken](NOTICE)
 
 ## In English
+
+| Option | Meaning |
+| --- | --- |
+| `--browser-tab` | Open in a browser tab instead of an app window for this launch. |
+
+| Configuration key | Value |
+| --- | --- |
+| `backup_dir` | Absolute path to the backup folder; `--backup-dir` takes precedence. |
+| `app_window` | Defaults to `true`: open a separate app window. Set to `false` for a browser tab; `--browser-tab` overrides it for one launch. |
 
 beyin-web is a local web interface for [avenoxbeyin](https://github.com/avenoxai/avenoxbeyin) ("Beyin"), a local second brain for coding agents that keeps everything in Markdown inside an Obsidian vault. It shows what Beyin has written there (projects, tasks, receipts, session cards, rules, knowledge notes) on plain pages, for people who do not want to learn Obsidian. **It needs a vault managed by Beyin; on its own it has nothing to show.** It never writes to Beyin's state folder, calls only `doctor` and `context --no-sync`, and writes to the vault only from the Goals page. Python 3.11+, no dependencies, no build step. To install, open your vault in your AI client and ask it to read [beyin-web.md](https://raw.githubusercontent.com/AyberkOzkan/beyin-web/main/beyin-web.md) and install beyin-web; or download the package from the [latest release](https://github.com/AyberkOzkan/beyin-web/releases/latest) and run `python3 -m beyin_web --install --vault "/home/deniz/Beyin"` in its folder. The interface is in Turkish and English (Settings, or `--lang en`); the documentation is in Turkish.
 

@@ -2,6 +2,8 @@
 
 ## Yayımlanmamış
 
+- Kısayol beyin-web'i adres çubuğu ve sekmesi olmayan ayrı bir pencerede açıyor (Edge, Chrome ya da Brave; yoksa varsayılan tarayıcı). Pencere kapanınca sunucu da kısa süre içinde kapanıyor. Eski davranış için `config.json`'da `"app_window": false` ya da `--browser-tab`.
+
 - Arayüz: üst çubuktaki kutu artık her şeye tek giriş (tıkla, `Ctrl K` ya da `/`); kısayol kutunun üstünde yazıyor. Yan menüdeki yedek seçicisi yazılı “Yedekler” düğmesiyle açılıyor. Grafik süzgeçleri aynı hizada. Kenar karalamaları sayfa içinde gezinirken yer değiştirmiyor.
 
 - Güvenlik: aynı makinede başka bir porttaki program beyin-web'in oturum çerezini alsa bile API'yi çağıramıyor (API artık yalnızca giriş bağlantısıyla gelen ikinci bir anahtarı kabul ediyor); kapanmış bir beyin-web'in portuna oturan başka bir program, açık sunucu sanılıp oturum bilgisini ve giriş belirtecini alamıyor.
