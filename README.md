@@ -259,6 +259,10 @@ Security: the server listens only on `127.0.0.1`, with no external requests, tel
 
 Writing is enabled by default. The interface changes or moves to `.trash` only goal and habit notes under `goals/`. Permanent deletion from the Bin is available only for goal and habit notes inside `.trash` and cannot be undone. `--read-only` or `"read_only": true` in `config.json` disables all vault writes. Write requests require the page's own origin, JSON and a custom header; a strict CSP blocks remote resources and inline scripts, and private notes are filtered before reaching the interface.
 
+Restored vaults do not run Beyin for security; if you made the backup, delete `.beyin-web-restored` in the restored vault and restart beyin-web.
+
 ### İlk kurulumda bulunan yedekler
 
 “Yedek bulundu” penceresi, beyin-web ilk kez kurulduğunda yedek klasöründe yedek varsa bir kez gösterilir. “Yeni bir vault olarak geri yükle”, yedeği mevcut vault'un yanındaki yeni bir klasöre açar; mevcut dosyalara dokunmaz ve beyin-web bir sonraki açılışta yeni klasörü gösterir.
+
+Geri yüklenen vault'ta güvenlik için Beyin çağrılmaz; yedeği sen aldıysan vault'taki `.beyin-web-restored` dosyasını silip beyin-web'i yeniden başlat.

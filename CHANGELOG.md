@@ -2,6 +2,8 @@
 
 ## Yayımlanmamış
 
+- Güvenlik düzeltmeleri: tuhaf adlı bir yedek artık uygulama verisini silemiyor; özeti gizlenen receipt Beyin aramasında da metin taşımıyor; kaçış içeren tırnaklı `visibility` anahtarı gizliliği aşmıyor; geri yüklenen yedekteki Beyin kodu onay verilene kadar çalıştırılmıyor; Windows başlatıcısı çalışma klasöründeki programları çalıştırmıyor; büyük/küçük harf çakışması gizli kaynağı saklamıyor; kapanmayan `[[` dizisi taramayı yavaşlatmıyor.
+
 - Kaynak dosyalara SPDX lisans ve telif başlıkları, depoya köken notu (`NOTICE`) eklendi.
 
 - İlk kurulumda bulunan yedekleri görüntüleme veya mevcut dosyalara dokunmadan yeni bir vault olarak geri yükleme penceresi eklendi.
