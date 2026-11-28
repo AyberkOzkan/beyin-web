@@ -103,6 +103,83 @@ class RestoredVaultTests(unittest.TestCase):
 
 
 class ServerTests(ServerCase):
+    def test_request_timeout_is_bounded(self) -> None:
+        self.assertGreater(RequestHandler.timeout, 0)
+        self.assertLess(RequestHandler.timeout, 60)
+
+    def test_read_body_restores_request_timeout(self) -> None:
+        handler = RequestHandler.__new__(RequestHandler)
+        with socket.socket() as connection:
+            handler.connection = connection
+            for failing in (False, True):
+                with self.subTest(failing=failing):
+                    connection.settimeout(None)
+                    handler.rfile = Mock(read=Mock(side_effect=TimeoutError)) if failing else io.BytesIO(b"body")
+                    self.assertEqual(handler._read_body(4), b"" if failing else b"body")
+                    self.assertEqual(connection.gettimeout(), handler.timeout)
+
+    def test_connection_limit_rejects_overflow_and_recovers(self) -> None:
+        self.assertEqual(self.server.MAX_CONNECTIONS, 32)
+        original = self.server.process_request_thread
+        condition = threading.Condition()
+        started = 0
+        finished = 0
+
+        def serve(request: socket.socket, address: tuple[str, int]) -> None:
+            nonlocal started, finished
+            with condition:
+                started += 1
+                condition.notify_all()
+            try:
+                original(request, address)
+            finally:
+                with condition:
+                    finished += 1
+                    condition.notify_all()
+
+        connections: list[socket.socket] = []
+        with patch.object(RequestHandler, "timeout", 1), \
+                patch.object(self.server, "process_request_thread", side_effect=serve):
+            try:
+                for index in range(32):
+                    connections.append(socket.create_connection(self.server.server_address, timeout=1))
+                    with condition:
+                        self.assertTrue(condition.wait_for(lambda: started == index + 1, timeout=0.5))
+                with socket.create_connection(self.server.server_address, timeout=1) as overflow:
+                    overflow.settimeout(0.3)
+                    try:
+                        overflow.sendall(b"GET /api/v1/pulse HTTP/1.0\r\n\r\n")
+                        response = overflow.recv(1024)
+                    except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, socket.timeout):
+                        response = b""
+                    self.assertEqual(response, b"")
+                with condition:
+                    self.assertEqual(started, 32)
+            finally:
+                for connection in connections:
+                    connection.close()
+            with condition:
+                self.assertTrue(condition.wait_for(lambda: finished == 32, timeout=1.5))
+            begin = time.monotonic()
+            connection = http.client.HTTPConnection(*self.server.server_address, timeout=2)
+            try:
+                connection.request("GET", "/api/v1/pulse")
+                response = connection.getresponse()
+                self.assertEqual(response.status, 200)
+                response.read()
+            finally:
+                connection.close()
+            self.assertLess(time.monotonic() - begin, 2)
+
+    def test_connection_timeouts_are_silent(self) -> None:
+        output = io.StringIO()
+        with contextlib.redirect_stderr(output):
+            try:
+                raise TimeoutError
+            except TimeoutError:
+                self.server.handle_error(None, None)
+        self.assertEqual(output.getvalue(), "")
+
     def test_loopback_binding_and_no_token(self) -> None:
         self.assertEqual(self.server.server_address[0], "127.0.0.1")
         self.assertGreater(self.server.server_port, 0)

@@ -601,6 +601,7 @@
   "health.warning.invalid_visibility": "Görünürlük değeri geçersiz.",
   "health.warning.unreadable": "Dosya okunamadı.",
   "health.warning.walk_error": "Klasör taranamadı.",
+  "health.warning.too_large": "Çok büyük olduğu için okunmayan dosya",
   "health.warning.invalid_created_at": "Oluşturulma tarihi geçersiz.",
   "health.warning.threads_unstructured": "Konular serbest biçimli Markdown olarak gösteriliyor.",
   "health.warning.last_session_unstructured": "Son oturum serbest biçimli Markdown olarak gösteriliyor.",

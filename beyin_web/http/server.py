@@ -11,6 +11,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from socket import socket as ConnectionSocket
 from socketserver import TCPServer
 from typing import cast
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -41,6 +42,7 @@ MAX_WRITE_BODY = 16 * 1024
 
 class BeyinHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = os.name != "nt"
+    MAX_CONNECTIONS = 32
 
     def __init__(
         self, settings: Settings, source: VaultSource, runtime: BeyinRuntime,
@@ -48,6 +50,7 @@ class BeyinHTTPServer(ThreadingHTTPServer):
         if settings.token_enabled and not settings.token:
             raise ValueError("missing_token")
         self.session = secrets.token_urlsafe(32)
+        self._slots = threading.BoundedSemaphore(self.MAX_CONNECTIONS)
         self.settings = settings
         self.source = source
         self.runtime = runtime
@@ -75,6 +78,22 @@ class BeyinHTTPServer(ThreadingHTTPServer):
         self.control_patterns.add(r"/api/v1/shutdown")
         self.register_write(r"/api/v1/shutdown", _stop)
 
+    def process_request(self, request: ConnectionSocket, client_address: tuple[str, int]) -> None:
+        if not self._slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request: ConnectionSocket, client_address: tuple[str, int]) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
+
     def server_bind(self) -> None:
         # HTTPServer's default bind performs an unnecessary reverse DNS lookup.
         TCPServer.server_bind(self)
@@ -95,10 +114,13 @@ class BeyinHTTPServer(ThreadingHTTPServer):
             self.activity.notify_all()
 
     def handle_error(self, request: object, client_address: object) -> None:
+        if isinstance(sys.exc_info()[1], TimeoutError):
+            return
         print("internal_error", file=sys.stderr)
 
 
 class RequestHandler(BaseHTTPRequestHandler):
+    timeout = 15
     _body_read = False
 
     @property
@@ -265,7 +287,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         except OSError:
             return b""
         finally:
-            self.connection.settimeout(None)
+            self.connection.settimeout(self.timeout)
 
     def _refuse(self, status: int, code: str) -> None:
         self.send_json({"error": {"code": code, "message": code}}, status)

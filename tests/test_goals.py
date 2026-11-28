@@ -19,6 +19,7 @@ from beyin_web.http.api import register_api
 from beyin_web.http.server import MAX_WRITE_BODY, BeyinHTTPServer
 from beyin_web.runtime.beyin_cli import BeyinRuntime
 from beyin_web.vault.frontmatter import parse_frontmatter
+from beyin_web.vault import safe_open
 from beyin_web.vault.records import make_rid
 from beyin_web.vault.scan import MarkdownSource
 from beyin_web.vault.writer import VaultWriter, WriteConflict
@@ -154,6 +155,36 @@ class VaultWriterTests(unittest.TestCase):
         self.root = Path(temporary.name) / "vault"
         self.root.mkdir()
         self.writer = VaultWriter(self.root)
+
+    @unittest.skipUnless(safe_open.supported(), "Directory descriptors required")
+    def test_create_refuses_a_goals_symlink_without_writing_outside(self) -> None:
+        outside = self.root.parent / "outside"
+        outside.mkdir()
+        (self.root / "goals").symlink_to(outside, target_is_directory=True)
+        with self.assertRaises(WriteConflict):
+            self.writer.create("goal", "# Inside\n")
+        self.assertEqual(list(outside.iterdir()), [])
+
+    @unittest.skipUnless(safe_open.supported(), "Directory descriptors required")
+    def test_update_keeps_writes_in_the_directory_opened_before_transform(self) -> None:
+        self.writer.create("goal", "# Inside\n")
+        outside = self.root.parent / "outside"
+        outside.mkdir()
+        outside_note = outside / "goal.md"
+        outside_note.write_text("# Outside\n", encoding="utf-8")
+
+        def replace_folder(text: str) -> str:
+            (self.root / "goals").rename(self.root / "original-goals")
+            (self.root / "goals").symlink_to(outside, target_is_directory=True)
+            return text + "changed\n"
+
+        try:
+            self.writer.update("goals/goal.md", replace_folder)
+        except WriteConflict:
+            pass
+        self.assertEqual(outside_note.read_text(encoding="utf-8"), "# Outside\n")
+        self.assertEqual(sorted(path.name for path in outside.iterdir()), ["goal.md"])
+        self.assertFalse(any(path.name.endswith(".tmp") for path in (self.root / "original-goals").iterdir()))
 
     def test_create_never_replaces(self) -> None:
         self.assertEqual(self.writer.create("hedef", "bir\r\n"), "goals/hedef.md")

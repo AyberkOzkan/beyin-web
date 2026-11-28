@@ -21,6 +21,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from beyin_web.vault.records import Record, _excerpt, make_rid
+from beyin_web.vault import safe_open
 from beyin_web.vault.scan import MarkdownSource, _CachedFile, _hidden_receipts
 from tests.support import has_outside_link, make_vault
 
@@ -37,6 +38,70 @@ class ScanTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
         return path
+
+    def test_note_size_budget_skips_without_disclosing_the_filename(self) -> None:
+        self.source.snapshot()
+        self.write("notes/buyuk.md", "x" * 65)
+        with patch("beyin_web.vault.scan.MAX_NOTE_BYTES", 64), \
+                patch.object(self.source, "_read_file", side_effect=AssertionError("Unexpected read")):
+            snapshot = self.source.snapshot()
+        self.assertNotIn(make_rid("notes/buyuk.md"), snapshot.records)
+        self.assertIn("too_large", snapshot.warnings)
+        self.assertTrue(all("buyuk" not in warning for warning in snapshot.warnings))
+        with patch("beyin_web.vault.scan.MAX_NOTE_BYTES", 64):
+            self.assertIs(self.source.snapshot(), snapshot)
+
+    def test_note_at_exact_byte_limit_is_read(self) -> None:
+        self.source.snapshot()
+        self.write("notes/boundary.md", "# " + "ç" * 31)
+        with patch("beyin_web.vault.scan.MAX_NOTE_BYTES", 64):
+            snapshot = self.source.snapshot()
+        self.assertIn(make_rid("notes/boundary.md"), snapshot.records)
+        self.assertNotIn("too_large", snapshot.warnings)
+
+    def test_note_that_grows_after_stat_is_skipped_without_its_path(self) -> None:
+        self.source.snapshot()
+        path = self.write("notes/buyuk.md", "# Short\n")
+        original = self.source._read_file
+
+        def growing(path: Path, relative: str) -> str:
+            path.write_bytes(b"x" * 65)
+            return original(path, relative)
+
+        with patch("beyin_web.vault.scan.MAX_NOTE_BYTES", 64), \
+                patch.object(self.source, "_read_file", side_effect=growing):
+            snapshot = self.source.snapshot()
+        self.assertNotIn(make_rid("notes/buyuk.md"), snapshot.records)
+        self.assertIn("too_large", snapshot.warnings)
+        self.assertTrue(all("buyuk" not in warning for warning in snapshot.warnings))
+        self.assertEqual(path.stat().st_size, 65)
+
+    @unittest.skipUnless(safe_open.supported(), "Directory descriptors required")
+    def test_scan_does_not_follow_a_notes_directory_symlink(self) -> None:
+        outside = self.vault.parent / "outside-notes"
+        outside.mkdir()
+        (outside / "outside.md").write_text("# Outside\n", encoding="utf-8")
+        notes = self.vault / "notes"
+        notes.rename(self.vault / "original-notes")
+        notes.symlink_to(outside, target_is_directory=True)
+        snapshot = self.source.snapshot()
+        self.assertFalse(any(record.path.startswith("notes/") for record in snapshot.records.values()))
+        self.assertNotIn(make_rid("notes/outside.md"), snapshot.records)
+
+    @unittest.skipUnless(safe_open.supported(), "Directory descriptors required")
+    def test_scan_rejects_a_parent_symlink_inserted_after_walk(self) -> None:
+        self.source.snapshot()
+        self.write("notes/raced.md", "# Inside\n")
+        outside = self.vault.parent / "outside-notes"
+        outside.mkdir()
+        (outside / "raced.md").write_text("# Outside secret\n", encoding="utf-8")
+        files = self.source._walk()
+        (self.vault / "notes").rename(self.vault / "original-notes")
+        (self.vault / "notes").symlink_to(outside, target_is_directory=True)
+        with patch.object(self.source, "_walk", return_value=files):
+            snapshot = self.source.snapshot()
+        self.assertNotIn(make_rid("notes/raced.md"), snapshot.records)
+        self.assertNotIn("Outside secret", repr(snapshot))
 
     def test_case_colliding_hidden_source_withholds_receipt(self) -> None:
         template = Record(
@@ -119,10 +184,10 @@ class ScanTests(unittest.TestCase):
         paths = self.add_many_notes()
         original = self.source._read_file
 
-        def read(path: Path) -> str:
+        def read(path: Path, relative: str) -> str:
             if path == paths[0]:
                 raise OSError("unreadable marker")
-            return original(path)
+            return original(path, relative)
 
         with patch.object(self.source, "_read_file", side_effect=read):
             snapshot = self.source.snapshot()
@@ -233,13 +298,13 @@ class ScanTests(unittest.TestCase):
         visible = self.write("notes/maas-zammi.md", "# Visible salary filename\n")
         original = self.source._read_file
 
-        def read(path: Path) -> str:
+        def read(path: Path, relative: str) -> str:
             self.assertNotIn(path.relative_to(self.vault).as_posix(), hidden)
-            return original(path)
+            return original(path, relative)
 
         with patch.object(self.source, "_read_file", side_effect=read) as reads:
             snapshot = self.source.snapshot()
-        reads.assert_called_once_with(visible)
+        reads.assert_called_once_with(visible, visible.relative_to(self.vault).as_posix())
         self.assertEqual(snapshot.hidden_private, before.hidden_private + len(hidden))
         self.assertEqual(snapshot.warnings, before.warnings)
         self.assertEqual(set(snapshot.records), set(before.records) | {make_rid("notes/maas-zammi.md")})
@@ -300,7 +365,7 @@ class ScanTests(unittest.TestCase):
         self.write("notes/source.md", "---\nvisibility: private\n---\n# Source\n")
         with patch.object(self.source, "_read_file", wraps=self.source._read_file) as read:
             hidden = self.source.snapshot()
-        read.assert_called_once_with(source)
+        read.assert_called_once_with(source, source.relative_to(self.vault).as_posix())
         self.assertEqual(hidden.records[rid].body, "")
         self.assertEqual(hidden.records[rid].meta["withheld_private"], 1)
         self.assertEqual(hidden.hidden_private, before.hidden_private + 1)
@@ -309,7 +374,7 @@ class ScanTests(unittest.TestCase):
         self.write("notes/source.md", "# Visible again\n")
         with patch.object(self.source, "_read_file", wraps=self.source._read_file) as read:
             visible = self.source.snapshot()
-        read.assert_called_once_with(source)
+        read.assert_called_once_with(source, source.relative_to(self.vault).as_posix())
         self.assertIn(rid, visible.records)
         self.assertIn("frontmatter_partial: receipts/source-receipt.md", visible.warnings)
         self.assertEqual(visible.hidden_private, before.hidden_private)
@@ -570,7 +635,7 @@ class ScanTests(unittest.TestCase):
             stream.write("\nAdditional content.\n")
         with patch.object(self.source, "_read_file", wraps=self.source._read_file) as read:
             second = self.source.snapshot()
-            read.assert_called_once_with(path)
+            read.assert_called_once_with(path, path.relative_to(self.vault).as_posix())
         self.assertIsNot(first, second)
         self.assertEqual(second.generation, first.generation + 1)
         self.assertNotIn("Additional content.", previous.body)
@@ -585,7 +650,7 @@ class ScanTests(unittest.TestCase):
         os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
         with patch.object(self.source, "_read_file", wraps=self.source._read_file) as read:
             second = self.source.snapshot()
-            read.assert_called_once_with(path)
+            read.assert_called_once_with(path, path.relative_to(self.vault).as_posix())
         self.assertEqual(second.generation, first.generation + 1)
         stat = path.stat()
         with path.open("a", encoding="utf-8") as stream:
@@ -593,7 +658,7 @@ class ScanTests(unittest.TestCase):
         os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
         with patch.object(self.source, "_read_file", wraps=self.source._read_file) as read:
             third = self.source.snapshot()
-            read.assert_called_once_with(path)
+            read.assert_called_once_with(path, path.relative_to(self.vault).as_posix())
         self.assertEqual(third.generation, second.generation + 1)
 
     def test_add_delete_and_empty_file(self) -> None:
@@ -717,10 +782,10 @@ class ScanTests(unittest.TestCase):
         original = self.source._read_file
         marker = "GIZLI-SIZINTI-ISARETI"
 
-        def read(path: Path) -> str:
+        def read(path: Path, relative: str) -> str:
             if path.name == "gizli.md":
                 raise OSError(marker)
-            return original(path)
+            return original(path, relative)
 
         with patch.object(self.source, "_read_file", side_effect=read):
             snapshot = self.source.snapshot()
@@ -766,7 +831,7 @@ class ScanTests(unittest.TestCase):
                 updated = list(executor.map(lambda _: self.source.snapshot(), range(16)))
             self.assertTrue(all(snapshot is updated[0] for snapshot in updated))
             self.assertEqual(updated[0].generation, initial[0].generation + 1)
-            read.assert_called_once_with(path)
+            read.assert_called_once_with(path, path.relative_to(self.vault).as_posix())
 
     def test_measurement_script_only_reads(self) -> None:
         paths = [path for path in self.vault.rglob("*") if path.is_file() and not path.is_symlink()]

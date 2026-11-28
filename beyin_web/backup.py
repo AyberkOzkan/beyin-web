@@ -139,6 +139,8 @@ def extracted_dir(backup_id: str) -> Path:
 
 
 def extract_backup(zip_path: Path, destination: Path, *, replace_existing: bool = True) -> Path:
+    import unicodedata
+
     if (destination.name in {"", ".", ".."}
             or destination.resolve().parent != destination.parent.resolve()):
         raise ValueError("unsafe_destination")
@@ -168,6 +170,10 @@ def extract_backup(zip_path: Path, destination: Path, *, replace_existing: bool 
         if len(entries) > MAX_ENTRIES or sum(entry.file_size for entry in entries) > MAX_EXTRACTED_SIZE:
             raise ValueError("too_large")
         validated: list[tuple[zipfile.ZipInfo, Path, bool]] = []
+        seen: set[str] = set()
+        devices = {"con", "prn", "aux", "nul"} | {
+            f"{prefix}{number}" for prefix in ("com", "lpt") for number in range(1, 10)
+        }
         for entry in entries:
             name = entry.orig_filename.replace("\\", "/")
             directory = name.endswith("/")
@@ -178,24 +184,47 @@ def extract_backup(zip_path: Path, destination: Path, *, replace_existing: bool 
                     or stat.S_ISLNK(entry.external_attr >> 16)):
                 raise ValueError("unsafe_entry")
             path = partial.joinpath(*parts)
+            key = unicodedata.normalize("NFC", path.relative_to(partial).as_posix()).casefold()
+            if key in seen or any(part.split(".", 1)[0].rstrip(" .").casefold() in devices
+                                  for part in parts):
+                raise ValueError("unsafe_entry")
+            seen.add(key)
             if not path.resolve().is_relative_to(partial.resolve()):
                 raise ValueError("unsafe_entry")
             validated.append((entry, path, directory))
-        partial.mkdir(parents=True)
+        directory_mode = 0o700 if os.name != "nt" else 0o777
+        file_mode = 0o600 if os.name != "nt" else 0o666
+        partial.mkdir(parents=True, mode=directory_mode)
+
+        def open_output(path: Path) -> int:
+            try:
+                return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, file_mode)
+            except FileExistsError:
+                raise ValueError("unsafe_entry") from None
+
         try:
             total = 0
             for entry, path, directory in validated:
+                parent = partial
+                # pathlib's parents=True does not pass mode to intermediate directories.
+                folders = path.relative_to(partial).parts
+                for part in folders if directory else folders[:-1]:
+                    parent = parent / part
+                    parent.mkdir(exist_ok=True, mode=directory_mode)
                 if directory:
-                    path.mkdir(parents=True, exist_ok=True)
                     continue
-                path.parent.mkdir(parents=True, exist_ok=True)
-                with archive.open(entry) as source, path.open("wb") as output:
+                descriptor = open_output(path)
+                with os.fdopen(descriptor, "wb") as output, archive.open(entry) as source:
                     while chunk := source.read(1024 * 1024):
                         total += len(chunk)
                         if total > MAX_EXTRACTED_SIZE:
                             raise ValueError("too_large")
                         output.write(chunk)
-            (partial / EXTRACTED_MARKER).write_text(digest, encoding="utf-8")
+            descriptor = open_output(partial / EXTRACTED_MARKER)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as marker:
+                marker.write(digest)
+            if os.name != "nt":
+                os.chmod(partial, 0o700)
             if replace_existing:
                 resolved = destination.resolve()
                 backups = (data_directory() / "backups").resolve()
@@ -208,7 +237,7 @@ def extract_backup(zip_path: Path, destination: Path, *, replace_existing: bool 
                 os.replace(partial, destination)
             else:
                 # Reserve the name exclusively before replacing our own empty directory.
-                destination.mkdir()
+                destination.mkdir(mode=directory_mode)
                 try:
                     os.replace(partial, destination)
                 except BaseException:

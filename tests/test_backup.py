@@ -385,6 +385,70 @@ class BackupCase(unittest.TestCase):
                 self.assertFalse(destination.exists())
                 self.assertFalse(destination.with_name("extracted.partial").exists())
 
+    def manual_archive(self, names: tuple[str, ...]) -> Path:
+        archive = self.root / "manual.zip"
+        with zipfile.ZipFile(archive, "w") as output:
+            for name in names:
+                output.writestr(name, "" if name.endswith("/") else "# Note\n")
+        archive.with_name(archive.name + ".sha256").write_text(
+            f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n", encoding="utf-8",
+        )
+        return archive
+
+    def test_extract_rejects_colliding_full_paths(self) -> None:
+        for names in (("notes/a.md", "notes/A.md"), ("notes/ç.md", "notes/c\u0327.md"),
+                      ("notes/a.md", "notes/A.md/"), ("notes/", "NOTES/")):
+            with self.subTest(names=names):
+                archive = self.manual_archive(names)
+                destination = self.root / "extracted"
+                with self.assertRaisesRegex(ValueError, "^unsafe_entry$"):
+                    extract_backup(archive, destination, replace_existing=False)
+                self.assertFalse(destination.exists())
+                self.assertFalse(destination.with_name("extracted.partial").exists())
+
+    def test_extract_rejects_windows_device_names_on_every_platform(self) -> None:
+        names = ("notes/CON.md", "aux", "notes/com1.txt ", "notes/PRN/x.md", "NUL.md",
+                 "notes/Lpt9.log", "notes/CON .md")
+        for name in names:
+            with self.subTest(name=name):
+                archive = self.manual_archive((name,))
+                destination = self.root / "extracted"
+                with self.assertRaisesRegex(ValueError, "^unsafe_entry$"):
+                    extract_backup(archive, destination, replace_existing=False)
+                self.assertFalse(destination.exists())
+                self.assertFalse(destination.with_name("extracted.partial").exists())
+        archive = self.manual_archive(("notes/", "notes/console.md", "notes/CONx.md"))
+        destination = extract_backup(archive, self.root / "extracted", replace_existing=False)
+        self.assertTrue((destination / "notes/console.md").is_file())
+        self.assertTrue((destination / "notes/CONx.md").is_file())
+
+    @unittest.skipIf(os.name == "nt", "POSIX permissions only")
+    def test_extracted_backup_is_private_including_implicit_directories_and_marker(self) -> None:
+        archive = self.manual_archive(("notes/deep/", "notes/deep/note.md", "other/nested/note.md"))
+        destination = extract_backup(archive, self.root / "extracted", replace_existing=False)
+        for path in (destination, destination / "notes", destination / "notes/deep",
+                     destination / "other", destination / "other/nested",
+                     destination / "notes/deep/note.md", destination / EXTRACTED_MARKER):
+            with self.subTest(path=path):
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode) & 0o077, 0)
+        self.assertEqual(stat.S_IMODE(destination.stat().st_mode), 0o700)
+
+    def test_extract_rejects_existing_output_and_cleans_partial(self) -> None:
+        archive = self.manual_archive(("notes/a.md",))
+        destination = self.root / "extracted"
+        original = os.open
+
+        def occupied(path: Path, flags: int, mode: int = 0o777, *, dir_fd: int | None = None) -> int:
+            if Path(path).name == "a.md":
+                raise FileExistsError(path)
+            return original(path, flags, mode, dir_fd=dir_fd)
+
+        with patch("beyin_web.backup.os.open", side_effect=occupied), \
+                self.assertRaisesRegex(ValueError, "^unsafe_entry$"):
+            extract_backup(archive, destination, replace_existing=False)
+        self.assertFalse(destination.exists())
+        self.assertFalse(destination.with_name("extracted.partial").exists())
+
     def test_extract_rejects_too_many_entries(self) -> None:
         archive = self.root / "many.zip"
         with zipfile.ZipFile(archive, "w") as output:

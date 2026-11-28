@@ -601,6 +601,7 @@
   "health.warning.invalid_visibility": "The visibility value is invalid.",
   "health.warning.unreadable": "The file could not be read.",
   "health.warning.walk_error": "The folder could not be scanned.",
+  "health.warning.too_large": "File skipped because it is too large",
   "health.warning.invalid_created_at": "The creation date is invalid.",
   "health.warning.threads_unstructured": "The threads are shown as free-form Markdown.",
   "health.warning.last_session_unstructured": "The last session is shown as free-form Markdown.",

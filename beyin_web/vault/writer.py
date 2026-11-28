@@ -2,6 +2,11 @@
 # Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+
+from beyin_web.vault import safe_open
+
 import os
 import stat
 import secrets
@@ -43,6 +48,35 @@ class VaultWriter:
         except (OSError, RuntimeError):
             return False
 
+    @contextmanager
+    def _directory(self, path: Path, code: str = "folder") -> Iterator[int | None]:
+        descriptor = None
+        if safe_open.supported():
+            try:
+                descriptor = safe_open.open_dir(self._root, path.relative_to(self._root).parts)
+            except (OSError, ValueError):
+                raise WriteConflict(code) from None
+        try:
+            yield descriptor
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
+
+    def _read_bytes(self, path: Path, directory: int | None = None) -> bytes:
+        if not safe_open.supported():
+            return path.read_bytes()
+        if directory is None:
+            descriptor = safe_open.open_file(self._root, path.relative_to(self._root).as_posix(), os.O_RDONLY)
+        else:
+            descriptor = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=directory)
+        try:
+            stream = os.fdopen(descriptor, "rb")
+        except BaseException:
+            os.close(descriptor)
+            raise
+        with stream:
+            return stream.read()
+
     def create(self, name: str, text: str) -> str:
         """Write a new note without ever replacing one; return its vault-relative path."""
         directory = self._root / self._folder
@@ -53,17 +87,22 @@ class VaultWriter:
                 raise WriteConflict("folder") from None
             if not directory.is_dir() or not self._inside(directory):
                 raise WriteConflict("folder")
-            for attempt in range(1, 100):
-                path = directory / (f"{name}.md" if attempt == 1 else f"{name}-{attempt}.md")
-                try:
-                    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
-                except FileExistsError:
-                    continue
-                except OSError:
-                    raise WriteConflict("create") from None
-                with os.fdopen(descriptor, "wb") as stream:
-                    stream.write(text.encode("utf-8"))
-                return path.relative_to(self._root).as_posix()
+            with self._directory(directory) as parent:
+                for attempt in range(1, 100):
+                    path = directory / (f"{name}.md" if attempt == 1 else f"{name}-{attempt}.md")
+                    try:
+                        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                        if parent is None:
+                            descriptor = os.open(path, flags, 0o644)
+                        else:
+                            descriptor = os.open(path.name, flags | os.O_NOFOLLOW, 0o644, dir_fd=parent)
+                    except FileExistsError:
+                        continue
+                    except OSError:
+                        raise WriteConflict("create") from None
+                    with os.fdopen(descriptor, "wb") as stream:
+                        stream.write(text.encode("utf-8"))
+                    return path.relative_to(self._root).as_posix()
         raise WriteConflict("name")
 
     def discard(self, relative: str, check: Callable[[str], None]) -> str:
@@ -92,7 +131,7 @@ class VaultWriter:
                     if path.suffix.lower() != ".md" or path.is_symlink() or not path.is_file():
                         continue
                     if path.stat().st_size <= MAX_TRASHED_BYTES:
-                        notes.append((path.name, path.read_bytes().decode("utf-8")))
+                        notes.append((path.name, self._read_bytes(path).decode("utf-8")))
                 except (OSError, UnicodeError):
                     continue
         return notes
@@ -110,7 +149,11 @@ class VaultWriter:
             path = self._trashed(name)
             self._checked(path, check)
             try:
-                path.unlink()
+                with self._directory(path.parent, "delete") as directory:
+                    if directory is None:
+                        path.unlink()
+                    else:
+                        os.unlink(path.name, dir_fd=directory)
             except OSError:
                 raise WriteConflict("delete") from None
 
@@ -124,9 +167,11 @@ class VaultWriter:
         if path.suffix.lower() != ".md" or not self._inside(path) or not path.is_file():
             raise WriteConflict("path")
         try:
-            text = path.read_bytes().decode("utf-8")
+            text = self._read_bytes(path).decode("utf-8")
         except (OSError, UnicodeError):
             raise WriteConflict("read") from None
+        except ValueError:
+            raise WriteConflict("path") from None
         check(text)
 
     def _move(self, path: Path, directory: Path) -> str:
@@ -136,17 +181,65 @@ class VaultWriter:
             raise WriteConflict("folder") from None
         if not directory.is_dir() or not self._inside(directory):
             raise WriteConflict("folder")
-        for attempt in range(1, 100):
-            target = directory / (path.name if attempt == 1 else f"{path.stem}-{attempt}{path.suffix}")
-            # A note already there under this name is somebody else's; never replace it.
-            if target.exists() or target.is_symlink():
-                continue
-            try:
-                os.rename(path, target)
-            except OSError:
-                raise WriteConflict("move") from None
-            return target.relative_to(self._root).as_posix()
+        with self._directory(path.parent, "move") as source, self._directory(directory) as destination:
+            for attempt in range(1, 100):
+                target = directory / (path.name if attempt == 1 else f"{path.stem}-{attempt}{path.suffix}")
+                # A note already there under this name is somebody else's; never replace it.
+                try:
+                    if destination is None:
+                        if target.exists() or target.is_symlink():
+                            continue
+                    else:
+                        try:
+                            os.stat(target.name, dir_fd=destination, follow_symlinks=False)
+                        except FileNotFoundError:
+                            pass
+                        else:
+                            continue
+                    if source is None:
+                        os.rename(path, target)
+                    else:
+                        os.rename(path.name, target.name, src_dir_fd=source, dst_dir_fd=destination)
+                except OSError:
+                    raise WriteConflict("move") from None
+                return target.relative_to(self._root).as_posix()
         raise WriteConflict("name")
+
+    def _update_at(self, path: Path, transform: Callable[[str], str], directory: int) -> bool:
+        try:
+            before = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
+            data = self._read_bytes(path, directory)
+            text = data.decode("utf-8")
+        except (OSError, UnicodeError):
+            raise WriteConflict("read") from None
+        changed = transform(text)
+        if changed == text:
+            return False
+        temporary = f".{path.name}.{secrets.token_hex(4)}.tmp"
+        created = False
+        try:
+            descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                                 0o644, dir_fd=directory)
+            created = True
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(changed.encode("utf-8"))
+                stream.flush()
+                os.fsync(stream.fileno())
+            after = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
+            if (after.st_mtime_ns, after.st_size) != (before.st_mtime_ns, before.st_size) \
+                    or self._read_bytes(path, directory) != data:
+                raise WriteConflict("changed")
+            os.chmod(temporary, stat.S_IMODE(after.st_mode), dir_fd=directory)
+            os.replace(temporary, path.name, src_dir_fd=directory, dst_dir_fd=directory)
+        except OSError:
+            raise WriteConflict("write") from None
+        finally:
+            if created:
+                try:
+                    os.unlink(temporary, dir_fd=directory)
+                except OSError:
+                    pass
+        return True
 
     def update(self, relative: str, transform: Callable[[str], str]) -> bool:
         """Apply transform to a note; return whether the file was rewritten."""
@@ -154,6 +247,10 @@ class VaultWriter:
         with self._lock:
             if path.suffix.lower() != ".md" or not self._inside(path) or not path.is_file():
                 raise WriteConflict("path")
+            if safe_open.supported():
+                with self._directory(path.parent, "read") as directory:
+                    assert directory is not None
+                    return self._update_at(path, transform, directory)
             try:
                 before = path.stat()
                 data = path.read_bytes()

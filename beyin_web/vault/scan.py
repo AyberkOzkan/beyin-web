@@ -14,6 +14,7 @@ from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import Protocol, TypeVar
 
+from beyin_web.vault import safe_open
 from beyin_web.vault.frontmatter import declares_private, parse_frontmatter
 from beyin_web.vault.records import (
     Record, _memory_role, _normalize_path, _ref_key, build_record, receipt_ref_index, resolve_supersedes,
@@ -121,6 +122,13 @@ def _hidden_receipts(cache: Mapping[str, _CachedFile]) -> tuple[set[str], dict[s
     return hidden, {relative: len(sources[relative] & blocked) for relative in sorted(withheld)}
 
 
+MAX_NOTE_BYTES = 4 * 1024 * 1024
+
+
+class _TooLarge(Exception):
+    pass
+
+
 class MarkdownSource:
     def __init__(
         self, root: Path, companion_dir: str | None = None, min_interval: float = 2.0,
@@ -192,25 +200,35 @@ class MarkdownSource:
                 return path.parent.as_posix()
         return None
 
-    def _read_file(self, path: Path) -> str:
+    def _read_file(self, path: Path, relative: str) -> str:
         # Recheck at open time without resolving every ancestor for each file.
-        if not hasattr(os, "O_NOFOLLOW"):
+        if not safe_open.supported() and not hasattr(os, "O_NOFOLLOW"):
             if path.is_symlink():
                 raise _SkippedSymlink
-            return path.read_text(encoding="utf-8", errors="replace")
+            with path.open("rb") as stream:
+                data = stream.read(MAX_NOTE_BYTES + 1)
+            if len(data) > MAX_NOTE_BYTES:
+                raise _TooLarge
+            return data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
         try:
-            descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+            if safe_open.supported():
+                descriptor = safe_open.open_file(self._root, relative, os.O_RDONLY)
+            else:
+                descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
         except OSError as error:
-            if error.errno == errno.ELOOP:
+            if error.errno in {errno.ELOOP, errno.ENOTDIR}:
                 raise _SkippedSymlink from None
             raise
         try:
-            stream = os.fdopen(descriptor, encoding="utf-8", errors="replace")
+            stream = os.fdopen(descriptor, "rb")
         except BaseException:
             os.close(descriptor)
             raise
         with stream:
-            return stream.read()
+            data = stream.read(MAX_NOTE_BYTES + 1)
+        if len(data) > MAX_NOTE_BYTES:
+            raise _TooLarge
+        return data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
 
     def _load(
         self, relative: str, path: Path, stat: os.stat_result, companion: str | None,
@@ -218,8 +236,12 @@ class MarkdownSource:
         signature = (relative, stat.st_mtime_ns, stat.st_size)
         if sensitive_path(relative):
             return _CachedFile(signature, None, True, ())
+        if stat.st_size > MAX_NOTE_BYTES:
+            return _CachedFile(signature, None, False, ("too_large",))
         try:
-            text = self._read_file(path)
+            text = self._read_file(path, relative)
+        except _TooLarge:
+            return _CachedFile(signature, None, False, ("too_large",))
         except _SkippedSymlink:
             return _CachedFile(signature, None, False, ())
         except OSError:
