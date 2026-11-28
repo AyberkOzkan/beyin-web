@@ -55,7 +55,7 @@ class ReleaseArchiveTests(unittest.TestCase):
         names = [entry.filename for entry in entries]
         self.assertEqual(names, sorted(names))
         self.assertEqual({name.split("/")[0] for name in names}, {"beyin_web", "LICENSE", "NOTICE", "README.md", "CHANGELOG.md"})
-        for expected in ("beyin_web/__main__.py", "beyin_web/static/index.html", "beyin_web/assets/app-icon.ico",
+        for expected in ("beyin_web/__main__.py", "beyin_web/app_window.py", "beyin_web/static/index.html", "beyin_web/assets/app-icon.ico",
                          "beyin_web/assets/app-icon.png"):
             self.assertIn(expected, names)
         self.assertFalse([name for name in names if "__pycache__" in name or name.endswith(".pyc")])

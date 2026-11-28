@@ -505,7 +505,8 @@ class LaunchTests(unittest.TestCase):
         self.addCleanup(server.server_close)
         path = directory / "running" / f"{server.server_port}.json"
 
-        def opened(address: str) -> None:
+        def opened(address: str, app_window: bool) -> None:
+            self.assertIs(app_window, True)
             self.assertEqual(read_running(path)["session"], server.session)
             self.assertIn(f":{server.server_port}/?t={settings.token}", address)
             self.assertNotIn(server.session, address)

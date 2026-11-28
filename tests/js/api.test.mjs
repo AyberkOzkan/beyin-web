@@ -57,6 +57,62 @@ test("consumeKey leaves invalid fragments and stored keys unchanged", async () =
   }
 });
 
+test("pagehide sends a keepalive control write only while pulse is started", async () => {
+  const key = "closing_api_key_0123456789";
+  await withKeyEnvironment(async ({ api, requests }) => {
+    const originalWindow = globalThis.window;
+    globalThis.window = new EventTarget();
+    document.hidden = true;
+    let stop;
+    try {
+      window.dispatchEvent(new Event("pagehide"));
+      assert.equal(requests.length, 0, "the login page does not notify closing");
+      await api.post("/api/v1/example", {});
+      const postHeaders = requests[0].options.headers;
+      requests.length = 0;
+      stop = api.startPulse();
+      window.dispatchEvent(new Event("pagehide"));
+      assert.equal(requests.length, 1);
+      assert.equal(requests[0].url, "/api/v1/closing");
+      assert.equal(requests[0].options.method, "POST");
+      assert.equal(requests[0].options.keepalive, true);
+      assert.equal(requests[0].options.credentials, "same-origin");
+      assert.equal(requests[0].options.body, "{}");
+      assert.deepEqual(requests[0].options.headers, postHeaders);
+      assert.equal(postHeaders["Content-Type"], "application/json");
+      assert.equal(postHeaders["X-Beyin-Web"], "1");
+      assert.equal(postHeaders["X-Beyin-Web-Key"], key);
+      stop();
+      window.dispatchEvent(new Event("pagehide"));
+      assert.equal(requests.length, 1, "stopping pulse removes the closing listener");
+    } finally {
+      stop?.();
+      if (originalWindow === undefined) delete globalThis.window;
+      else globalThis.window = originalWindow;
+    }
+  }, { storedKey: key });
+});
+
+test("pagehide swallows synchronous and asynchronous fetch failures", async () => {
+  await withKeyEnvironment(async ({ api }) => {
+    const originalWindow = globalThis.window;
+    globalThis.window = new EventTarget();
+    document.hidden = true;
+    const stop = api.startPulse();
+    try {
+      for (const fetch of [() => { throw new TypeError("closed"); }, () => Promise.reject(new TypeError("closed"))]) {
+        globalThis.fetch = fetch;
+        window.dispatchEvent(new Event("pagehide"));
+        await new Promise(resolve => setImmediate(resolve));
+      }
+    } finally {
+      stop();
+      if (originalWindow === undefined) delete globalThis.window;
+      else globalThis.window = originalWindow;
+    }
+  });
+});
+
 test("consumeKey works in memory when localStorage cannot be read or written", async () => {
   const key = "memory_api_key_0123456789";
   await withKeyEnvironment(async ({ api, replacements, requests }) => {

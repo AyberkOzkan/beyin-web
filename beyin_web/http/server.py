@@ -72,6 +72,8 @@ class BeyinHTTPServer(ThreadingHTTPServer):
         self.control_patterns: set[str] = set()
         self.activity = threading.Condition()
         self.last_request = time.monotonic()
+        self.last_seen = self.last_request
+        self.closing_at: float | None = None
         super().__init__(("127.0.0.1", settings.port), RequestHandler)
         from beyin_web.http.api import register_api
         self.api = register_api(self)
@@ -79,6 +81,8 @@ class BeyinHTTPServer(ThreadingHTTPServer):
         register_backups(self)
         self.control_patterns.add(r"/api/v1/shutdown")
         self.register_write(r"/api/v1/shutdown", _stop)
+        self.control_patterns.add(r"/api/v1/closing")
+        self.register_write(r"/api/v1/closing", _closing)
 
     def process_request(self, request: ConnectionSocket, client_address: tuple[str, int]) -> None:
         if not self._slots.acquire(blocking=False):
@@ -224,6 +228,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         except (ValueError, UnicodeError):
             self.send_error(405 if self.command not in {"GET", "HEAD"} else 400)
             return
+        if path not in {"/api/v1/closing", "/api/v1/proof"}:
+            with application.activity:
+                application.last_seen = time.monotonic()
         # Neither discovery probes nor the page refreshing itself should postpone --idle-exit.
         if path != "/api/v1/proof" and self.headers.get("X-Beyin-Web-Background") != "1":
             application.note_request()
@@ -359,6 +366,16 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         self.send_body(status, body, content_type)
+
+
+def _closing(request: RequestHandler, match: re.Match[str], body: Mapping[str, object]) -> None:
+    if body:
+        request._refuse(400, "bad_request")
+        return
+    with request.application.activity:
+        request.application.closing_at = time.monotonic()
+        request.application.activity.notify_all()
+    request.send_body(204, b"")
 
 
 def _stop(request: RequestHandler, match: re.Match[str], body: dict[str, object]) -> None:

@@ -20,6 +20,7 @@ from typing import cast
 from urllib.parse import urlencode
 
 from beyin_web import __version__
+from beyin_web.app_window import open_address as open_window
 from beyin_web.config import LANGUAGES, Settings, config_directory, load_settings, read_config, resolve_language
 from beyin_web import running as running_state
 from beyin_web.http.server import BeyinHTTPServer, create_server
@@ -44,6 +45,7 @@ MESSAGES = {
         "uninstalled": "beyin-web kaldırıldı. Ayarlar ve vault'unuz yerinde duruyor. Silinenler:",
         "uninstall_failed": "Kaldırma tamamlanamadı. Arayüz açıksa kapatıp yeniden deneyin.",
         "shortcut_description": "Beyin'in web arayüzünü açar",
+        "browser_tab": "Uygulama penceresi yerine tarayıcı sekmesinde aç",
     },
     "en": {
         "port_range": "the port must be between 0 and 65535",
@@ -61,6 +63,7 @@ MESSAGES = {
         "uninstalled": "beyin-web is removed. Your settings and your vault are untouched. Deleted:",
         "uninstall_failed": "The removal could not finish. Close the interface if it is open and try again.",
         "shortcut_description": "Opens the web interface of Beyin",
+        "browser_tab": "Open in a browser tab instead of an app window",
     },
 }
 
@@ -80,10 +83,17 @@ MESSAGES["en"].update({
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+    language_parser = argparse.ArgumentParser(prog="beyin-web", add_help=False)
+    language_parser.add_argument("--lang", choices=LANGUAGES)
+    language_args, _ = language_parser.parse_known_args(argv)
     parser = argparse.ArgumentParser(prog="beyin-web")
     parser.add_argument("--vault", type=Path)
     parser.add_argument("--port", type=int)
     parser.add_argument("--open", action="store_true")
+    parser.add_argument(
+        "--browser-tab", action="store_true",
+        help=MESSAGES[language_args.lang or LANGUAGES[0]]["browser_tab"],
+    )
     parser.add_argument("--idle-exit", type=int, metavar="MINUTES")
     parser.add_argument("--no-token", action="store_true")
     parser.add_argument("--no-beyin", action="store_true")
@@ -176,27 +186,20 @@ def bind_server(
     raise OSError(errno.EADDRINUSE, "ports_unavailable")
 
 
-def open_address(address: str) -> None:
-    if os.environ.get("WSL_DISTRO_NAME"):
-        viewer = shutil.which("wslview")
-        if viewer:
-            command = [viewer, address]
-        else:
-            # Not explorer.exe: it takes an address with a query string for a folder and opens Documents (measured).
-            handler = shutil.which("rundll32.exe") or "/mnt/c/Windows/System32/rundll32.exe"
-            command = [handler, "url.dll,FileProtocolHandler", address]
-        subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    else:
-        webbrowser.open(address)
+def open_address(address: str, app_window: bool = True) -> None:
+    open_window(address, app_window)
 
 
 def _watch_idle(server: BeyinHTTPServer, seconds: float, stopped: threading.Event) -> None:
     with server.activity:
         while not stopped.is_set():
-            remaining = seconds - (time.monotonic() - server.last_request)
+            now = time.monotonic()
+            remaining = seconds - (now - server.last_request)
+            if server.closing_at is not None and server.last_seen < server.closing_at:
+                remaining = min(remaining, 90 - (now - server.closing_at))
             if remaining <= 0:
                 break
-            server.activity.wait(remaining)
+            server.activity.wait(min(remaining, 5))
         else:
             return
     server.shutdown()
@@ -275,6 +278,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             language=args.lang,
             backup_dir=args.backup_dir,
         )
+        if args.browser_tab:
+            settings = replace(settings, app_window=False)
         if restored:
             settings = replace(settings, beyin_disabled_reason="restored")
         if args.backup_view is not None:
@@ -309,7 +314,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 address += "?" + urlencode({"t": settings.token})
             print(text["address"].format(address=address), flush=True)
             if settings.open_browser:
-                open_address(address)
+                open_address(address, settings.app_window)
             return 0
         runtime = BeyinRuntime(settings.vault, enabled=settings.beyin_enabled)
         if not runtime.available and sys.stderr is not None:
@@ -332,7 +337,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(text["address"].format(address=address), flush=True)
     if settings.open_browser:
         try:
-            open_address(address)
+            open_address(address, settings.app_window)
         except OSError:
             notify(text["browser_failed"])
     serve(server, settings.idle_exit)

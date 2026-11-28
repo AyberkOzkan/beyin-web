@@ -96,6 +96,7 @@ export async function post(path, body = {}) {
 }
 
 export function startPulse({ onPulse = () => {}, onError = () => {}, now = () => new Date() } = {}) {
+  const page = globalThis.window;
   let stopped = false;
   let timer;
   let generation;
@@ -135,13 +136,25 @@ export function startPulse({ onPulse = () => {}, onError = () => {}, now = () =>
     if (!document.hidden) void poll();
   }
 
+  async function closing() {
+    try {
+      await fetch("/api/v1/closing", {
+        method: "POST", keepalive: true, credentials: "same-origin",
+        headers: requestHeaders({ "Content-Type": "application/json", "X-Beyin-Web": "1" }),
+        body: "{}",
+      });
+    } catch { /* The page is going away; there is nothing to recover here. */ }
+  }
+
   function stop() {
     stopped = true;
     clearTimeout(timer);
     document.removeEventListener("visibilitychange", visibilityChanged);
+    page?.removeEventListener("pagehide", closing);
   }
 
   document.addEventListener("visibilitychange", visibilityChanged);
   void poll();
+  page?.addEventListener("pagehide", closing);
   return stop;
 }

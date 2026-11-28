@@ -321,7 +321,7 @@ class RunningServerTests(InstallTestCase):
             code = main(["--vault", str(self.vault), "--port", str(running.port), "--no-token", "--no-beyin", "--open", "--reuse"])
         self.assertEqual(code, 0)
         bind.assert_not_called()
-        opened.assert_called_once_with(f"http://127.0.0.1:{running.port}/")
+        opened.assert_called_once_with(f"http://127.0.0.1:{running.port}/", True)
         self.assertEqual(output.getvalue(), f"beyin-web adresi: http://127.0.0.1:{running.port}/\n")
 
     def test_shutdown_needs_the_page_and_stops_the_server_even_when_read_only(self) -> None:

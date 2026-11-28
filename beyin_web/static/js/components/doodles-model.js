@@ -17,6 +17,7 @@ export function seeded(text) {
 // doodles with room between them; the same seed always gives the same places, so nothing jumps on a redraw.
 export function placeDoodles(zones, sources, seed) {
   const placed = [];
+  const used = new Set();
   for (const zone of zones) {
     if (!sources.length || zone.width < 150 || zone.height < 120) continue;
     // A tall zone is taken in bands, a wide band in cells: one doodle at most in each, and not in every one.
@@ -31,7 +32,12 @@ export function placeDoodles(zones, sources, seed) {
         const y = zone.y + zone.height - high * (band + 1) + 12 + next() * Math.max(0, high - size - 24);
         const turn = Math.round((next() - 0.5) * 28);
         if (skip || size < 56) continue;
-        placed.push({ source: sources[Math.floor(next() * sources.length)], x: Math.round(x), y: Math.round(y), size, turn });
+        // Each cell prefers its own drawing; on a clash it takes the next unused one, so one page shows no repeats
+        // while there are drawings to spare, and a cell elsewhere changing moves nothing else.
+        let index = Math.floor(next() * sources.length);
+        for (let step = 0; step < sources.length && used.has(sources[index]); step++) index = (index + 1) % sources.length;
+        used.add(sources[index]);
+        placed.push({ source: sources[index], x: Math.round(x), y: Math.round(y), size, turn });
       }
     }
   }

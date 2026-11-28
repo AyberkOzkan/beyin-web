@@ -33,6 +33,7 @@ class Settings:
     config_dir: Path = field(default_factory=lambda: config_directory())
     backup_dir: Path | None = None
     backup_view: dict[str, object] | None = None
+    app_window: bool = True
 
 
 def config_directory(
@@ -150,6 +151,7 @@ def load_settings(
         token=load_token(directory) if token_enabled else "",
         idle_exit=idle_exit,
         open_browser=open_browser,
+        app_window=config.get("app_window") is not False,
         display_name=display_name if isinstance(display_name, str) else "",
         beyin_enabled=beyin_enabled and config.get("beyin") is not False,
         read_only=read_only or config.get("read_only") is True,
