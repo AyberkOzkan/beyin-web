@@ -23,7 +23,8 @@ function section(title, rows) {
 }
 
 function receiptRows(receipts, { t, formatDate }) {
-  return [...receipts].sort((a, b) => (Date.parse(b.time) || 0) - (Date.parse(a.time) || 0)).slice(0, 5)
+  return [...receipts].filter(receipt => text(receipt.summary).trim())
+    .sort((a, b) => (Date.parse(b.time) || 0) - (Date.parse(a.time) || 0)).slice(0, 5)
     .map(receipt => {
       const summary = shorten(text(receipt.summary).replace(/\r\n?|\n/g, " "), 200);
       const paths = (receipt.refs || []).map(ref => vaultPath(ref.path)).filter(Boolean).slice(0, 4);

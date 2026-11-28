@@ -1,3 +1,4 @@
+import { receiptText } from "./receipt-text.js";
 import { el, icon } from "../dom.js";
 import { t } from "../i18n.js";
 import { clockText } from "../pages/journal-model.js";
@@ -14,7 +15,8 @@ export function timeline(receipts) {
             class: `badge journal-project${receipt.project_inferred ? " journal-project-inferred" : ""}`,
             title: receipt.project_inferred ? t("journal.inferredProject") : project,
           }, project))),
-        el("p", { class: "journal-summary" }, receipt.summary),
+        el("p", { class: "journal-summary" }, receipt.withheld_private > 0 ?
+          el("em", { class: "muted" }, receiptText(receipt, t)) : receiptText(receipt, t)),
         receipt.learned && el("p", { class: "journal-learned" },
           el("strong", {}, t("journal.learned")), el("span", {}, receipt.learned)),
         receipt.refs.length > 0 && el("div", { class: "journal-refs" },

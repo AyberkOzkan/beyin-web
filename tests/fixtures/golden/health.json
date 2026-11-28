@@ -1,6 +1,15 @@
 {
   "generation": 1,
   "health_summary": {
+    "pending_events": null,
+    "secrets_redacted": null,
+    "strict_task_issues": null,
+    "legacy_done_tasks": null,
+    "automatic_model_calls": null,
+    "review_due": null,
+    "knowledge_days": null,
+    "receipts_since_knowledge": null,
+    "git_backup": null,
     "installed_version": "0.1.0",
     "latest_version": "0.1.0",
     "up_to_date": true,

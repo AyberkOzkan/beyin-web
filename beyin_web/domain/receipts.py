@@ -22,6 +22,7 @@ class Receipt:
     learned: str | None
     projects: tuple[str, ...]
     project_inferred: bool
+    withheld_private: int = 0
 
 
 def build_receipts(
@@ -69,11 +70,13 @@ def build_receipts(
             if project is not None:
                 projects.add(project)
                 inferred = True
+        withheld = record.meta.get("withheld_private", 0)
         receipts.append(Receipt(
             rid=record.rid, created_at=created_at, event_id=_text(record.meta.get("event_id")),
             harness=_text(record.meta.get("harness")), session=_text(record.meta.get("session")),
             refs=refs, ref_rids=tuple(ref_rids), summary=summary, learned=learned,
             projects=tuple(sorted(projects)), project_inferred=inferred,
+            withheld_private=withheld if type(withheld) is int and withheld > 0 else 0,
         ))
     receipts.sort(key=lambda receipt: snapshot.records[receipt.rid].path)
     receipts.sort(key=lambda receipt: receipt.created_at, reverse=True)

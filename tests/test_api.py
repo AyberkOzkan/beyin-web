@@ -301,39 +301,72 @@ class APITests(unittest.TestCase):
         for rid in self.server.source.snapshot().records:
             self.assertNotIn(marker, json.dumps(self.payload("/records/" + rid)))
 
-    def test_sensitive_sources_and_dependent_receipts_never_reach_any_endpoint(self) -> None:
+    def test_sensitive_sources_withhold_receipts_across_endpoints(self) -> None:
         endpoints = (*ENDPOINTS.values(), "/graph?receipts=1&unresolved=1&connected_only=0", "/goals")
-        before = {endpoint: self.payload(endpoint) for endpoint in endpoints}
+        before_hidden = self.payload("/health")["hidden_private"]
         hidden = {
-            "Müşteriler/acme.md": "---\nkind: fact\nproject: CLIENT-PROJECT\n---\n# CLIENT-TITLE\n\nCLIENT-BODY\n",
-            "notes/Finans/2026/plan.md": "---\nvisibility: private\n---\n# FINANCE-TITLE\n\nFINANCE-BODY\n",
-            "receipts/client-source.md": '---\nkind: receipt\ncreated_at: invalid\nunsupported: |\n  partial\n'
-                                         'refs: ["notes/atlas.md", "Müşteriler/acme", "plan.md"]\n---\n'
+            "Müşteriler/CLIENT-FILENAME.md": "---\nkind: fact\nproject: CLIENT-PROJECT\n---\n# CLIENT-TITLE\n\nCLIENT-BODY\n",
+            "notes/Finans/2026/FINANCE-FILENAME.md": "---\nvisibility: private\n---\n# FINANCE-TITLE\n\nFINANCE-BODY\n",
+            "notes/PRIVATE-FILENAME.md": "---\nvisibility: private\n---\n# PRIVATE-TITLE\n\nPRIVATE-BODY\n",
+            "receipts/client-source.md": '---\nkind: receipt\ncreated_at: "2026-01-12T12:00:00+03:00"\nunsupported: |\n  partial\n'
+                                         'refs: ["notes/atlas.md", "Müşteriler/CLIENT-FILENAME", "FINANCE-FILENAME.md"]\n---\n'
                                          'CLIENT-RECEIPT-SUMMARY\nÖğrenilen: CLIENT-LEARNED\n',
             "receipts/private-source.md": '---\nkind: receipt\ncreated_at: "2026-01-12T12:00:00+03:00"\n'
-                                          'refs: ["gizli"]\n---\nPRIVATE-SOURCE-SUMMARY\n',
+                                          'refs: ["PRIVATE-FILENAME"]\n---\nPRIVATE-SOURCE-SUMMARY\n',
         }
         for relative, text in hidden.items():
             path = self.vault / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
-        forbidden = (*hidden, "CLIENT-PROJECT", "CLIENT-TITLE", "CLIENT-BODY", "FINANCE-TITLE", "FINANCE-BODY",
+        forbidden = (*tuple(path for path in hidden if not path.startswith("receipts/")), "CLIENT-FILENAME", "FINANCE-FILENAME", "PRIVATE-FILENAME", "PRIVATE-TITLE", "PRIVATE-BODY", "CLIENT-PROJECT", "CLIENT-TITLE", "CLIENT-BODY", "FINANCE-TITLE", "FINANCE-BODY",
                      "CLIENT-RECEIPT-SUMMARY", "CLIENT-LEARNED", "PRIVATE-SOURCE-SUMMARY")
-        for endpoint in (*endpoints, *("/search?q=" + quote(value) for value in forbidden),
+        private_searches = {"/search?q=" + quote(value) for value in forbidden}
+        for endpoint in (*endpoints, *sorted(private_searches),
                          *("/records/" + make_rid(path) for path in hidden)):
             with self.subTest(endpoint=endpoint):
-                status = 404 if endpoint.startswith("/records/") and endpoint != ENDPOINTS["record"] else 200
+                status = 404 if endpoint.startswith("/records/") and any(endpoint.endswith(make_rid(path)) for path in hidden if not path.startswith("receipts/")) else 200
                 payload = self.payload(endpoint, status)
                 encoded = json.dumps(payload, ensure_ascii=False)
                 for value in forbidden:
                     self.assertNotIn(value, encoded)
-                if endpoint in before:
-                    expected = {**before[endpoint], "generation": payload["generation"]}
-                    if endpoint in {"/health", "/pulse"}:
-                        expected["hidden_private"] += len(hidden)
-                    if endpoint == "/pulse":
-                        expected["scanned_at"] = payload["scanned_at"]
-                    self.assertEqual(payload, expected)
+                if endpoint in private_searches:
+                    self.assertEqual(payload["results"], [])
+        self.assertEqual(self.payload("/health")["hidden_private"], before_hidden + 3)
+        snapshot = self.server.source.snapshot()
+        client_rid = make_rid("receipts/client-source.md")
+        private_rid = make_rid("receipts/private-source.md")
+        expected_counts = {client_rid: 2, private_rid: 1}
+        for rid, count in expected_counts.items():
+            record = snapshot.records[rid]
+            self.assertEqual(record.body, "")
+            self.assertEqual(record.excerpt, "")
+            self.assertEqual(record.meta["withheld_private"], count)
+
+        def receipt_items(value: object) -> list[dict[str, object]]:
+            if isinstance(value, dict):
+                found = [value] if "summary" in value and "withheld_private" in value else []
+                return found + [item for child in value.values() for item in receipt_items(child)]
+            if isinstance(value, list):
+                return [item for child in value for item in receipt_items(child)]
+            return []
+
+        related = {
+            ENDPOINTS["journal_day"]: {client_rid, private_rid},
+            ENDPOINTS["project"]: {client_rid},
+            "/home?since=2026-01-01T00:00:00%2B03:00": {client_rid, private_rid},
+        }
+        for endpoint, expected_rids in related.items():
+            payload = self.payload(endpoint)
+            seen: set[str] = set()
+            for receipt in receipt_items(payload):
+                if receipt["rid"] in expected_counts:
+                    self.assertEqual(receipt["summary"], "")
+                    self.assertIsNone(receipt["learned"])
+                    self.assertEqual(receipt["withheld_private"], expected_counts[receipt["rid"]])
+                    seen.add(receipt["rid"])
+            self.assertEqual(seen, expected_rids, endpoint)
+            for value in forbidden:
+                self.assertNotIn(value, json.dumps(payload, ensure_ascii=False))
         for rid in self.server.source.snapshot().records:
             encoded = json.dumps(self.payload("/records/" + rid), ensure_ascii=False)
             for value in forbidden:

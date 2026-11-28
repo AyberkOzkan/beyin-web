@@ -28,7 +28,8 @@ export function createContextPanel(record) {
       el("h3", {}, t("knowledge.incoming")), links(record.links_in || [], "context-incoming")], "link"),
     card(t("knowledge.receipts"), [el("div", { class: "context-receipts" }, record.receipts?.length ? record.receipts.map(receipt => {
       const day = receiptDate(receipt.time);
-      return listRow({ title: firstSentence(receipt.summary), description: formatDate(`${day}T12:00:00`),
+      return listRow({ title: receipt.withheld_private > 0 ?
+        el("em", { class: "muted" }, t("receipt.withheld", { count: receipt.withheld_private })) : firstSentence(receipt.summary), description: formatDate(`${day}T12:00:00`),
         href: `#/gunlukler/${day}`, leading: "receipt" });
     }) : el("p", { class: "muted" }, t("knowledge.noReceipts")))], "receipt"));
   return { root, destroy() { graph.destroy(); } };

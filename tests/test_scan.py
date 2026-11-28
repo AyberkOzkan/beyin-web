@@ -207,7 +207,7 @@ class ScanTests(unittest.TestCase):
         explicit = MarkdownSource(self.vault, companion_dir="Finans").snapshot()
         self.assertIsNone(explicit.companion_dir)
 
-    def test_receipts_of_hidden_sources_are_filtered_before_warnings_and_counted_once(self) -> None:
+    def test_receipts_of_hidden_sources_withhold_text_and_count_sources_once(self) -> None:
         before = self.source.snapshot()
         self.write("Müşteriler/acme.md", "# HIDDEN-CLIENT\n")
         self.write("notes/Finans/2026/plan.md", "# HIDDEN-PLAN\n")
@@ -227,11 +227,17 @@ class ScanTests(unittest.TestCase):
         self.write("receipts/private-source.md",
                    '---\nkind: receipt\nvisibility: private\nrefs: ["gizli"]\n---\nHIDDEN-PRIVATE\n')
         snapshot = self.source.snapshot()
-        self.assertEqual(snapshot.hidden_private, before.hidden_private + 4 + len(refs))
+        self.assertEqual(snapshot.hidden_private, before.hidden_private + 4)
         self.assertEqual(snapshot.warnings, before.warnings)
-        self.assertEqual(snapshot.records, before.records)
+        self.assertEqual(len(snapshot.records), len(before.records) + len(refs))
+        self.assertNotIn(make_rid("receipts/private-source.md"), snapshot.records)
+        for index in range(len(refs)):
+            record = snapshot.records[make_rid(f"receipts/hidden-source-{index}.md")]
+            self.assertEqual(record.body, "")
+            self.assertEqual(record.meta["withheld_private"], 1)
+            self.assertEqual(record.meta["refs"], ("notes/missing.md", "notes/atlas.md"))
+            self.assertEqual(record.excerpt, "")
         self.assertNotIn("HIDDEN-", repr(snapshot))
-        self.assertNotIn("hidden-source-", repr(snapshot))
         self.assertIs(self.source.snapshot(), snapshot)
 
     def test_receipt_visibility_follows_source_without_rereading_receipt(self) -> None:
@@ -245,8 +251,9 @@ class ScanTests(unittest.TestCase):
         with patch.object(self.source, "_read_file", wraps=self.source._read_file) as read:
             hidden = self.source.snapshot()
         read.assert_called_once_with(source)
-        self.assertNotIn(rid, hidden.records)
-        self.assertEqual(hidden.hidden_private, before.hidden_private + 2)
+        self.assertEqual(hidden.records[rid].body, "")
+        self.assertEqual(hidden.records[rid].meta["withheld_private"], 1)
+        self.assertEqual(hidden.hidden_private, before.hidden_private + 1)
         self.assertNotIn("source-receipt.md", repr(hidden.warnings))
         self.assertIs(self.source.snapshot(), hidden)
         self.write("notes/source.md", "# Visible again\n")
@@ -257,7 +264,7 @@ class ScanTests(unittest.TestCase):
         self.assertIn("frontmatter_partial: receipts/source-receipt.md", visible.warnings)
         self.assertEqual(visible.hidden_private, before.hidden_private)
         self.write("notes/source.md", "---\nvisibility: private\n---\n# Source\n")
-        self.assertNotIn(rid, self.source.snapshot().records)
+        self.assertEqual(self.source.snapshot().records[rid].body, "")
         source.unlink()
         with patch.object(self.source, "_read_file", side_effect=AssertionError("Unexpected read")):
             missing = self.source.snapshot()
@@ -275,13 +282,26 @@ class ScanTests(unittest.TestCase):
         for index in range(4):
             self.assertIn(make_rid(f"receipts/missing-{index}.md"), snapshot.records)
 
-    def test_receipt_chains_hide_independently_of_scan_order(self) -> None:
+    def test_receipt_chains_withhold_independently_of_scan_order(self) -> None:
         before = self.source.snapshot()
-        self.write("receipts/z-source.md", '---\nkind: receipt\nrefs: ["gizli"]\n---\nHidden summary\n')
+        self.write("notes/secret-source.md", "---\nvisibility: private\n---\n# SecretHeadingMarker\nSecretBodyMarker\n")
+        self.write("receipts/z-source.md", '---\nkind: receipt\ntitle: SecretHeadingMarker\nrefs: ["secret-source", "notes/atlas.md"]\n---\nSecretHeadingMarker SecretBodyMarker\n')
         self.write("receipts/a-dependent.md", '---\nkind: receipt\nrefs: ["z-source"]\n---\nHidden copy\n')
         snapshot = self.source.snapshot()
-        self.assertEqual(snapshot.hidden_private, before.hidden_private + 2)
-        self.assertEqual(snapshot.records, before.records)
+        self.assertEqual(snapshot.hidden_private, before.hidden_private + 1)
+        self.assertEqual(len(snapshot.records), len(before.records) + 2)
+        for path in ("receipts/z-source.md", "receipts/a-dependent.md"):
+            record = snapshot.records[make_rid(path)]
+            self.assertEqual(record.body, "")
+            self.assertEqual(record.meta["withheld_private"], 1)
+            expected_refs = ("notes/atlas.md",) if path.endswith("z-source.md") else ()
+            self.assertEqual(record.meta["refs"], expected_refs)
+            self.assertEqual(record.excerpt, "")
+        for record in snapshot.records.values():
+            for marker in ("SecretHeadingMarker", "SecretBodyMarker", "secret-source"):
+                for value in (record.body, record.excerpt, record.title, repr(record.meta)):
+                    self.assertNotIn(marker, value)
+        self.assertNotIn("Hidden copy", repr(snapshot.records))
 
     def test_outside_symbolic_link(self) -> None:
         if not has_outside_link(self.vault):

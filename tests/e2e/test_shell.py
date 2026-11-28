@@ -129,8 +129,23 @@ class ShellTests(BrowserTestCase):
         self.driver.find_element(By.ID, "main").click()
         ActionChains(self.driver).send_keys("/").perform()
         self.assertEqual(self.driver.switch_to.active_element, search)
+        self.driver.execute_script("""
+            const originalFetch = window.fetch.bind(window);
+            window.fetch = async (...args) => {
+                const response = await originalFetch(...args);
+                if (!String(args[0]).includes('/api/v1/health')) return response;
+                const data = await response.json();
+                data.beyin_available = true;
+                data.health_summary = { ...data.health_summary, pending_events: 2 };
+                return new Response(JSON.stringify(data), { status: response.status, headers: response.headers });
+            };
+        """)
         self.driver.find_element(By.CSS_SELECTOR, ".local-status").click()
         self.wait_for(".health-drawer[open]")
+        self.wait_for(".health-checks .health-entry")
+        self.assertEqual(self.text(".health-checks h3"), "Beyin'in denetimleri")
+        self.assertIn("Bekleyen olay", self.text(".health-checks"))
+        self.assertEqual(self.text(".health-checks dd"), "2")
         ActionChains(self.driver).send_keys(Keys.ESCAPE).perform()
         self.assertFalse(self.driver.find_element(By.CSS_SELECTOR, ".health-drawer").get_attribute("open"))
 

@@ -81,7 +81,8 @@ function sinceColumns(data) {
   const columns = keys.map(key => {
     const group = data[key];
     const items = group.items.map(item => key === "receipts" ?
-      row(`#/gunlukler/${item.time.slice(0, 10)}`, firstSentence(item.summary), "", "scroll-text",
+      row(`#/gunlukler/${item.time.slice(0, 10)}`, item.withheld_private > 0 ?
+        el("em", { class: "muted" }, t("receipt.withheld", { count: item.withheld_private })) : firstSentence(item.summary), "", "scroll-text",
         el("time", { datetime: item.time, class: "muted" }, formatTime(item.time))) :
       row(`#/not/${encodeURIComponent(item.rid)}`, item.title,
         badge(item.kind === "fact" ? "knowledge" : item.kind), key === "unreceipted" ? "eye-off" : "file-text",

@@ -1,3 +1,4 @@
+import { checkRows } from "./health-checks.js";
 import { get } from "../api.js";
 import { el, icon } from "../dom.js";
 import { t, formatDate, formatTime } from "../i18n.js";
@@ -15,13 +16,19 @@ function summary(data) {
     return el("p", { class: "health-unavailable" }, t("health.unavailable"));
   }
   const sync = health.last_sync_status;
-  return el("dl", { class: "health-summary" },
+  const checks = checkRows(health, t);
+  return el("div", { class: "stack" }, el("dl", { class: "health-summary" },
     entry("health.version", health.installed_version || t("health.unknown")),
     entry("health.upToDate", health.up_to_date === true ? t("health.current") :
       health.up_to_date === false ? t("health.outdated") : t("health.unknown")),
     entry("health.lastSync", health.last_sync_at ? `${formatDate(health.last_sync_at)} · ${formatTime(health.last_sync_at)}` : t("health.unknown")),
     entry("health.syncStatus", ["succeeded", "failed", "skipped", "pending", "running"].includes(sync) ? t(`health.sync.${sync}`) : sync || t("health.unknown")),
-    entry("health.missingReceipts", health.potential_missing_receipts ?? t("health.unknown")));
+    entry("health.missingReceipts", health.potential_missing_receipts ?? t("health.unknown"))),
+    checks.length > 0 && el("section", { class: "health-checks" },
+      el("h3", {}, t("health.checks.title")),
+      el("dl", { class: "health-summary" }, checks.map(row => entry(row.label,
+        el("div", {}, el("span", { class: row.warning ? "badge tone-warning" : "" }, row.value),
+          row.description && el("small", { class: "muted" }, row.description)))))));
 }
 
 function files(data) {

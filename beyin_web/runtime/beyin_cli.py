@@ -183,7 +183,25 @@ def health_summary(doctor: Mapping[str, object] | None) -> dict[str, object]:
                 "over_limit": detail.get("over_limit"),
             }
     update_status = updates.get("status")
+    tasks = _mapping(report.get("task_completion"))
+    review = _mapping(report.get("review"))
+    knowledge = _mapping(report.get("knowledge_freshness"))
+    backup = _mapping(report.get("backup"))
+
+    def integer(value: object) -> int | None:
+        return value if type(value) is int else None
+
     return {
+        "pending_events": integer(report.get("pending_events")),
+        "secrets_redacted": integer(report.get("secrets_redacted")),
+        "strict_task_issues": integer(tasks.get("strict_issue_count")),
+        "legacy_done_tasks": integer(tasks.get("legacy_done_count")),
+        "automatic_model_calls": report.get("automatic_model_calls") if type(report.get("automatic_model_calls")) is bool else None,
+        "review_due": integer(review.get("due_count")),
+        "knowledge_days": integer(knowledge.get("days_ago")),
+        "receipts_since_knowledge": integer(knowledge.get("receipts_since")),
+        "git_backup": {"status": backup["status"], "reason": backup["reason"]}
+        if isinstance(backup.get("status"), str) and isinstance(backup.get("reason"), str) else None,
         "installed_version": updates.get("current_version"),
         "latest_version": updates.get("version"),
         "up_to_date": update_status == "up_to_date" if update_status is not None else None,

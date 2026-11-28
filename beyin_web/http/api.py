@@ -262,6 +262,7 @@ class API:
                 "event_id": receipt.event_id, "harness": receipt.harness, "session": receipt.session,
                 "summary": receipt.summary, "learned": receipt.learned, "projects": receipt.projects,
                 "project_inferred": receipt.project_inferred,
+                "withheld_private": receipt.withheld_private,
                 "refs": [record_summary(snapshot.records[rid]) for rid in receipt.ref_rids]}
 
     @staticmethod

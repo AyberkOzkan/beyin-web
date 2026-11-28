@@ -100,7 +100,10 @@ export function createReader(record) {
   root.append(el("header", { class: "reader-header" }, el("h2", { class: "reader-title" }, record.title), menu),
     metadata, path, feedback);
   const body = el("div", { class: "reader-body" });
-  mountMarkdown(body, withoutLeadingTitle(record.body, record.title), record.wikilinks);
+  if (!record.body && record.meta?.withheld_private > 0) {
+    body.append(el("p", {}, el("em", { class: "muted" },
+      t("receipt.withheld", { count: record.meta.withheld_private }))));
+  } else mountMarkdown(body, withoutLeadingTitle(record.body, record.title), record.wikilinks);
   if (record.kind === "task") {
     const meta = record.meta || {};
     handoff = createHandoff(taskHandoff(record, { t, formatDate }));

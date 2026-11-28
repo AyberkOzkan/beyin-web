@@ -219,6 +219,40 @@ class BeyinRuntimeTests(unittest.TestCase):
 
 
 class HealthSummaryTests(unittest.TestCase):
+    def test_new_checks_only_expose_typed_counts_and_statuses(self) -> None:
+        report = {
+            "pending_events": 2, "secrets_redacted": 3, "automatic_model_calls": False,
+            "task_completion": {"strict_issue_count": 4, "legacy_done_count": 5,
+                                "strict_issues": ["tasks/private.md"], "legacy_done": ["tasks/old.md"]},
+            "review": {"due_count": 6},
+            "knowledge_freshness": {"days_ago": 7, "receipts_since": 8,
+                                    "latest_source": "knowledge/private.md"},
+            "backup": {"status": "unknown", "reason": "not_git_repository", "guide": "tasks/guide.md"},
+        }
+        summary = health_summary(report)
+        expected = {"pending_events": 2, "secrets_redacted": 3, "strict_task_issues": 4,
+                    "legacy_done_tasks": 5, "automatic_model_calls": False, "review_due": 6,
+                    "knowledge_days": 7, "receipts_since_knowledge": 8,
+                    "git_backup": {"status": "unknown", "reason": "not_git_repository"}}
+        self.assertEqual({key: summary[key] for key in expected}, expected)
+        encoded = json.dumps(summary)
+        self.assertNotIn("tasks/", encoded)
+        self.assertNotIn("knowledge/", encoded)
+        for invalid in (None, True, False, "3", 3.0, [], {}):
+            with self.subTest(invalid=invalid):
+                result = health_summary({
+                    "pending_events": invalid, "secrets_redacted": invalid,
+                    "task_completion": {"strict_issue_count": invalid, "legacy_done_count": invalid},
+                    "review": {"due_count": invalid},
+                    "knowledge_freshness": {"days_ago": invalid, "receipts_since": invalid},
+                })
+                for key in expected.keys() - {"automatic_model_calls", "git_backup"}:
+                    self.assertIsNone(result[key])
+        for invalid in (None, 0, 1, "false", [], {}):
+            self.assertIsNone(health_summary({"automatic_model_calls": invalid})["automatic_model_calls"])
+        for backup in (None, [], "ok", {"status": 1, "reason": "why"}, {"status": "ok", "reason": False}):
+            self.assertIsNone(health_summary({"backup": backup})["git_backup"])
+
     def test_missing_fields_are_none(self) -> None:
         summary = health_summary({})
         self.assertTrue(summary)
@@ -238,6 +272,9 @@ class HealthSummaryTests(unittest.TestCase):
             },
         })
         self.assertEqual(summary, {
+            **dict.fromkeys(("pending_events", "secrets_redacted", "strict_task_issues",
+                             "legacy_done_tasks", "automatic_model_calls", "review_due",
+                             "knowledge_days", "receipts_since_knowledge", "git_backup")),
             "installed_version": "1.0", "latest_version": "2.0", "up_to_date": False,
             "checked_at": "1970-01-01T00:00:00+00:00",
             "last_sync_at": "2026-01-01T00:00:00+00:00", "last_sync_status": "succeeded",

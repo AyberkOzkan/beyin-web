@@ -86,23 +86,37 @@ class ReceiptTests(unittest.TestCase):
                 self.assertEqual(receipt.projects, ("cinar",))
                 self.assertFalse(receipt.project_inferred)
 
-    def test_private_source_hides_receipts_with_equivalent_refs(self) -> None:
+    def test_private_source_withholds_receipts_with_equivalent_refs(self) -> None:
         marker = "GIZLI-SIZINTI-ISARETI"
-        relative = "notes/secret.md"
-        (self.vault / relative).write_text("---\nvisibility: private\n---\nHidden\n", encoding="utf-8")
+        relative = "notes/PRIVATE-SOURCE-FILENAME.md"
+        (self.vault / relative).write_text(
+            "---\nvisibility: private\n---\n# PRIVATE-SOURCE-TITLE\nPRIVATE-SOURCE-BODY\n", encoding="utf-8",
+        )
         baseline = MarkdownSource(self.vault).snapshot()
-        refs = ("notes/./secret.md", "./notes/secret.md", "Notes/Secret.md", r"Notes\.\Secret.md")
+        refs = ("notes/./PRIVATE-SOURCE-FILENAME.md", "./notes/PRIVATE-SOURCE-FILENAME.md",
+                "Notes/private-source-filename.md", r"Notes\.\PRIVATE-SOURCE-FILENAME.md")
         for index, ref in enumerate(refs):
-            receipt_path = f"receipts/{marker}-{index}.md"
+            receipt_path = f"receipts/withheld-{index}.md"
             (self.vault / receipt_path).write_text(
                 '---\nkind: receipt\ncreated_at: 2026-01-12T12:00:00Z\nrefs: ["'
-                + ref.replace("\\", "\\\\") + f'"]\n---\n{marker}\n', encoding="utf-8",
+                + ref.replace("\\", "\\\\") + f'"]\n---\n{marker} PRIVATE-SOURCE-TITLE PRIVATE-SOURCE-BODY\n', encoding="utf-8",
             )
         snapshot = MarkdownSource(self.vault).snapshot()
-        self.assertEqual(set(snapshot.records), set(baseline.records))
-        self.assertEqual(snapshot.hidden_private, baseline.hidden_private + len(refs))
+        from beyin_web.domain.receipts import build_receipts
+        self.assertEqual(len(snapshot.records), len(baseline.records) + len(refs))
+        receipts, _ = build_receipts(snapshot, ())
+        withheld = [receipt for receipt in receipts if receipt.withheld_private]
+        self.assertEqual(len(withheld), len(refs))
+        for receipt in withheld:
+            self.assertEqual(receipt.withheld_private, 1)
+            self.assertEqual(receipt.summary, "")
+            self.assertIsNone(receipt.learned)
+            self.assertEqual(receipt.refs, ())
+        self.assertEqual(snapshot.hidden_private, baseline.hidden_private)
         self.assertEqual(snapshot.warnings, baseline.warnings)
-        self.assertNotIn(marker, repr(snapshot))
+        for forbidden in (marker, "PRIVATE-SOURCE-FILENAME", "PRIVATE-SOURCE-TITLE", "PRIVATE-SOURCE-BODY"):
+            self.assertNotIn(forbidden, repr(snapshot))
+            self.assertNotIn(forbidden, repr(receipts))
 
     def test_normalized_ref_index_preserves_actual_paths(self) -> None:
         actual = "Notes/Çınar Projesi.md"

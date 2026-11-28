@@ -77,31 +77,32 @@ class _CachedFile:
     warnings: tuple[str, ...]
 
 
-def _hidden_receipts(cache: Mapping[str, _CachedFile]) -> set[str]:
+def _hidden_receipts(cache: Mapping[str, _CachedFile]) -> tuple[set[str], dict[str, int]]:
     paths = receipt_ref_index(cache)
+    sources: dict[str, set[str]] = {}
     dependents: dict[str, set[str]] = {}
+    hidden = {relative for relative, cached in cache.items() if cached.hidden}
     for relative, cached in cache.items():
         record = cached.record
-        if record is None or record.kind != "receipt":
+        if record is None or record.kind != "receipt" or relative in hidden:
             continue
         refs = record.meta.get("refs")
         if not isinstance(refs, (list, tuple)):
             continue
         for ref in refs:
-            if isinstance(ref, str):
-                resolved = paths.get(_ref_key(ref))
-                if resolved is not None:
-                    dependents.setdefault(resolved, set()).add(relative)
-    hidden = {relative for relative, cached in cache.items() if cached.hidden}
+            resolved = paths.get(_ref_key(ref)) if isinstance(ref, str) else None
+            if resolved is not None:
+                sources.setdefault(relative, set()).add(resolved)
+                dependents.setdefault(resolved, set()).add(relative)
+    withheld: set[str] = set()
     pending = list(hidden)
-    receipts: set[str] = set()
     while pending:
         for relative in dependents.get(pending.pop(), ()):
-            if relative not in hidden:
-                hidden.add(relative)
-                receipts.add(relative)
+            if relative not in withheld:
+                withheld.add(relative)
                 pending.append(relative)
-    return receipts
+    blocked = hidden | withheld
+    return hidden, {relative: len(sources[relative] & blocked) for relative in sorted(withheld)}
 
 
 class MarkdownSource:
@@ -253,9 +254,9 @@ class MarkdownSource:
             loaded = _parallel_map(lambda item: self._load(*item, companion), to_load)
             cache.update((item[0], cached) for item, cached in zip(to_load, loaded))
             cache = dict(sorted(cache.items()))
-            hidden_receipts = _hidden_receipts(cache)
+            hidden, withheld = _hidden_receipts(cache)
             warnings = walk_warnings + tuple(
-                warning for relative, cached in cache.items() if relative not in hidden_receipts
+                warning for relative, cached in cache.items() if relative not in withheld
                 for warning in cached.warnings
             )
             changed = (
@@ -265,15 +266,31 @@ class MarkdownSource:
             )
             self._cache = cache
             if changed:
+                from beyin_web.vault.records import Record, receipt_title
+
+                paths = receipt_ref_index(cache)
+                records: dict[str, Record] = {}
+                for relative, cached in cache.items():
+                    record = cached.record
+                    if record is None or relative in hidden:
+                        continue
+                    if relative in withheld:
+                        refs = record.meta.get("refs", ())
+                        public_refs = [ref for ref in refs if isinstance(ref, str)
+                                       and paths.get(_ref_key(ref)) not in hidden
+                                       and paths.get(_ref_key(ref)) not in withheld]
+                        meta = {**record.meta, "refs": public_refs, "withheld_private": withheld[relative]}
+                        meta.pop("title", None)
+                        record = replace(record, body="", excerpt="", title=receipt_title("", record.path),
+                                         meta=meta)
+                    records[record.rid] = record
                 generation = self._snapshot.generation + 1 if self._snapshot else 1
                 self._snapshot = VaultSnapshot(
                     generation=generation, scanned_at=datetime.now(timezone.utc), root=self._root,
                     # Project names are only known once every record is read; receipt titles drop them here.
-                    records=with_receipt_titles({
-                        cached.record.rid: cached.record for relative, cached in cache.items()
-                        if cached.record is not None and relative not in hidden_receipts}),
+                    records=with_receipt_titles(records),
                     companion_dir=companion,
-                    hidden_private=sum(cached.hidden for cached in cache.values()) + len(hidden_receipts),
+                    hidden_private=len(hidden),
                     warnings=warnings,
                 )
             self._last_check = time.monotonic()
