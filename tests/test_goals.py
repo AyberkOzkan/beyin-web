@@ -656,14 +656,16 @@ class TokenGoalTests(GoalServerCase):
 
     def test_goals_response(self) -> None:
         self.assertEqual(self.call("/goals", method="GET")[0], 401)
-        self.assertEqual(self.call("/goals", method="GET", headers={"Cookie": f"bw_session_{self.port}={self.server.session}"})[0], 200)
+        self.assertEqual(self.call("/goals", method="GET", headers={"Cookie": f"bw_session_{self.port}={self.server.session}", "X-Beyin-Web-Key": self.server.api_key})[0], 200)
 
     def test_write_needs_the_session_cookie(self) -> None:
         body = {"title": "Hedef", "horizon": "year"}
         self.assert_refused(401, "unauthorized", "/goals", body)
         self.assert_refused(401, "unauthorized", "/goals?t=" + self.token, body)
-        self.assert_refused(401, "unauthorized", "/goals", body, headers={"Cookie": f"bw_session_{self.port}=wrong"})
-        self.assertEqual(self.call("/goals", body, headers={"Cookie": f"bw_session_{self.port}={self.server.session}"})[0], 200)
+        self.assert_refused(401, "unauthorized", "/goals", body, headers={"Cookie": f"bw_session_{self.port}=wrong", "X-Beyin-Web-Key": self.server.api_key})
+        self.assert_refused(401, "unauthorized", "/goals", body, headers={"X-Beyin-Web-Key": self.server.api_key})
+        self.assert_refused(401, "unauthorized", "/goals", body, headers={"Cookie": f"bw_session_{self.port}={self.server.session}"})
+        self.assertEqual(self.call("/goals", body, headers={"Cookie": f"bw_session_{self.port}={self.server.session}", "X-Beyin-Web-Key": self.server.api_key})[0], 200)
 
 
 

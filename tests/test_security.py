@@ -14,13 +14,30 @@ from pathlib import Path
 from unittest.mock import patch
 
 from beyin_web.config import LANGUAGES, config_directory, load_settings, load_token, read_config
-from beyin_web.http.security import LEGACY_COOKIE_CLEAR, SECURITY_HEADERS
+from beyin_web.http.security import LEGACY_COOKIE_CLEAR, SECURITY_HEADERS, authenticated_api
 from tests.support import make_vault
 from tests.test_server import ServerCase
 
 
 class SecurityTests(ServerCase):
     token_enabled = True
+
+    def test_api_needs_one_key_and_the_session_cookie(self) -> None:
+        cookies = [f"bw_session_{self.server.server_port}={self.server.session}"]
+        arguments = (self.server.session, self.server.api_key, self.server.server_port)
+        self.assertTrue(authenticated_api(cookies, [self.server.api_key], *arguments))
+        for headers in ([], ["wrong"], [self.server.api_key, self.server.api_key]):
+            with self.subTest(headers=headers):
+                self.assertFalse(authenticated_api(cookies, headers, *arguments))
+        self.assertFalse(authenticated_api([], [self.server.api_key], *arguments))
+
+    def test_public_login_page(self) -> None:
+        for method in ("GET", "HEAD"):
+            with self.subTest(method=method):
+                status, _, body = self.request("/login", method)
+                self.assertEqual(status, 200)
+                self.assertEqual(body, (self.static_dir / "login.html").read_bytes() if method == "GET" else b"")
+        self.assertEqual(self.request("/login", "POST")[0], 405)
 
     def test_wrong_hosts_and_host_before_token(self) -> None:
         for host in ("evil.example", f"evil.example:{self.server.server_port}", "localhost", "127.0.0.1:0", "[::1]:7373"):
@@ -87,17 +104,40 @@ class SecurityTests(ServerCase):
             with self.subTest(method=method):
                 status, headers, body = self.request("/?t=test_session_secret", method)
                 self.assertEqual((status, body), (302, b""))
-                self.assertEqual(headers["Location"], "/")
+                self.assertTrue(headers["Location"].startswith("/#bw-key="))
+                self.assertEqual(headers["Location"], f"/#bw-key={self.server.api_key}")
                 self.assertNotIn("Max-Age", headers["Set-Cookie"])
                 self.assertNotIn("Expires", headers["Set-Cookie"])
                 self.assertEqual(headers["Set-Cookie"], (
                     f"bw_session_{self.server.server_port}={self.server.session}; HttpOnly; SameSite=Strict; Path=/"
                 ))
         cookie = {"Cookie": f"bw_session_{self.server.server_port}={self.server.session}"}
-        for path in ("/", "/static/index.html", "/api/v1/pulse"):
+        for path in ("/", "/static/index.html"):
             with self.subTest(path=path):
-                self.assertEqual(self.request(path, headers=cookie)[0], 200)
-        self.assertEqual(self.request("/api/v1/pulse", headers={**cookie, "Host": f"localhost:{self.server.server_port}"})[0], 200)
+                status, _, body = self.request(path, headers=cookie)
+                self.assertEqual(status, 200)
+                self.assertEqual(body, (self.static_dir / "index.html").read_bytes())
+        self.assertEqual(self.request("/api/v1/pulse", headers=cookie)[0], 401)
+        api_headers = {**cookie, "X-Beyin-Web-Key": self.server.api_key}
+        self.assertEqual(self.request("/api/v1/pulse", headers=api_headers)[0], 200)
+        self.assertEqual(self.request("/api/v1/pulse", headers={**api_headers, "Host": f"localhost:{self.server.server_port}"})[0], 200)
+
+    def test_wrong_or_duplicate_api_key_is_unauthorized(self) -> None:
+        for keys in (["wrong"], [self.server.api_key, self.server.api_key]):
+            with self.subTest(keys=keys):
+                connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+                try:
+                    connection.putrequest("GET", "/api/v1/pulse")
+                    connection.putheader("Cookie", f"bw_session_{self.server.server_port}={self.server.session}")
+                    for key in keys:
+                        connection.putheader("X-Beyin-Web-Key", key)
+                    connection.endheaders()
+                    response = connection.getresponse()
+                    self.assertEqual(response.status, 401)
+                    response.read()
+                finally:
+                    connection.close()
+        self.assertEqual(self.request("/api/v1/pulse", headers={"X-Beyin-Web-Key": self.server.api_key})[0], 401)
 
     def test_login_clears_the_cookie_that_held_the_persistent_token(self) -> None:
         connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
@@ -120,7 +160,7 @@ class SecurityTests(ServerCase):
         for cookie in (f"bw_session_{self.server.server_port}={self.settings.token}",
                        f"bw_session={self.server.session}", f"bw_session_{self.server.server_port}=wrong", "bw_session=wrong", "other=test_session_secret", "bw_session=", "bw_session=wrong; broken"):
             with self.subTest(cookie=cookie):
-                status, headers, body = self.request("/api/v1/pulse", headers={"Cookie": cookie})
+                status, headers, body = self.request("/api/v1/pulse", headers={"Cookie": cookie, "X-Beyin-Web-Key": self.server.api_key})
                 self.assertEqual(status, 401)
                 self.assertEqual(json.loads(body)["error"]["code"], "unauthorized")
                 self.assertNotIn("Set-Cookie", headers)
@@ -130,11 +170,13 @@ class SecurityTests(ServerCase):
         other = create_server(self.settings, self.source, self.runtime)
         self.addCleanup(other.server_close)
         self.assertNotEqual(other.session, self.server.session)
+        self.assertNotEqual(other.api_key, self.server.api_key)
         self.assertNotEqual(other.server_port, self.server.server_port)
         cookie = {"Cookie": f"bw_session_{self.server.server_port}={self.server.session}"}
-        status, headers, body = self.request("/api/v1/pulse", headers=cookie)
+        status, headers, body = self.request("/api/v1/pulse", headers={**cookie, "X-Beyin-Web-Key": self.server.api_key})
         self.assertEqual(status, 200)
         self.assertNotIn(self.server.session, str(headers) + body.decode("utf-8"))
+        self.assertNotIn(self.server.api_key, str(headers) + body.decode("utf-8"))
 
     def test_method_rejection_does_not_create_session(self) -> None:
         for method in ("POST", "PUT", "DELETE"):
@@ -147,6 +189,7 @@ class SecurityTests(ServerCase):
     def test_no_token_still_checks_host(self) -> None:
         self.server.settings = type(self.settings)(self.vault, token_enabled=False, static_dir=self.static_dir)
         self.assertEqual(self.request("/api/v1/pulse")[0], 200)
+        self.assertEqual(self.request("/api/v1/pulse", headers={"X-Beyin-Web-Key": "wrong"})[0], 200)
         status, _, body = self.request("/api/v1/pulse", headers={"Host": "evil.example"})
         self.assertEqual(status, 403)
         self.assertEqual(json.loads(body)["error"]["code"], "forbidden_host")

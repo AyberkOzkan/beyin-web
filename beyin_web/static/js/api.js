@@ -1,6 +1,22 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 const cache = new Map();
+const KEY_STORAGE = "beyin-web-key";
+let apiKey = readStoredKey();
+
+function readStoredKey() {
+  try { return localStorage.getItem(KEY_STORAGE); }
+  catch { return null; }
+}
+
+export function consumeKey() {
+  const match = /^#bw-key=([A-Za-z0-9_-]{20,256})$/.exec(location.hash);
+  if (!match) return;
+  apiKey = match[1];
+  try { localStorage.setItem(KEY_STORAGE, apiKey); }
+  catch { /* The key still works for this page when storage is unavailable. */ }
+  history.replaceState(null, "", location.pathname + location.search + "#/");
+}
 
 // A request sent this long after the last mouse, touch or key event is the page refreshing itself (the
 // pulse, a reload after a vault change); the header tells the server not to count it as use, so an
@@ -12,6 +28,7 @@ for (const type of ["pointerdown", "pointermove", "keydown", "wheel", "touchstar
 }
 
 function requestHeaders(headers) {
+  if (apiKey) headers = { ...headers, "X-Beyin-Web-Key": apiKey };
   return Date.now() - lastInput > INPUT_WINDOW ? { ...headers, "X-Beyin-Web-Background": "1" } : headers;
 }
 

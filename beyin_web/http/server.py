@@ -18,7 +18,8 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from beyin_web.config import Settings
 from beyin_web.http.security import (
-    LEGACY_COOKIE_CLEAR, SECURITY_HEADERS, authenticated, session_cookie, valid_host, valid_token, valid_write,
+    LEGACY_COOKIE_CLEAR, SECURITY_HEADERS, authenticated, authenticated_api, running_proof,
+    session_cookie, valid_host, valid_token, valid_write,
 )
 from beyin_web.runtime.beyin_cli import BeyinRuntime
 from beyin_web.vault.scan import VaultSource
@@ -50,6 +51,7 @@ class BeyinHTTPServer(ThreadingHTTPServer):
         if settings.token_enabled and not settings.token:
             raise ValueError("missing_token")
         self.session = secrets.token_urlsafe(32)
+        self.api_key = secrets.token_urlsafe(32)
         self._slots = threading.BoundedSemaphore(self.MAX_CONNECTIONS)
         self.settings = settings
         self.source = source
@@ -201,9 +203,6 @@ class RequestHandler(BaseHTTPRequestHandler):
         self._handle()
 
     def _handle(self) -> None:
-        # The page marks what it sends on its own while nobody touches it; that must not postpone --idle-exit.
-        if self.headers.get("X-Beyin-Web-Background") != "1":
-            self.application.note_request()
         try:
             self._dispatch()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
@@ -225,6 +224,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         except (ValueError, UnicodeError):
             self.send_error(405 if self.command not in {"GET", "HEAD"} else 400)
             return
+        # Neither discovery probes nor the page refreshing itself should postpone --idle-exit.
+        if path != "/api/v1/proof" and self.headers.get("X-Beyin-Web-Background") != "1":
+            application.note_request()
         write = None
         if self.command == "POST":
             write = next(((handler, match) for pattern, handler in application.write_routes
@@ -233,12 +235,25 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.send_error(405)
             return
         settings = application.settings
+        if path == "/api/v1/proof" and self.command == "GET":
+            nonces = parse_qs(target.query, keep_blank_values=True).get("nonce", [])
+            if len(nonces) != 1 or re.fullmatch(r"[0-9a-f]{32}", nonces[0]) is None:
+                self.send_error(400)
+                return
+            self.send_json({"proof": running_proof(
+                application.session if settings.token_enabled else "", nonces[0],
+                str(settings.vault.resolve()), settings.read_only,
+            )})
+            return
+        if path == "/login" and self.command in {"GET", "HEAD"}:
+            self._serve_file("login.html")
+            return
         if settings.token_enabled:
             query = parse_qs(target.query, keep_blank_values=True)
             tokens = query.get("t", [])
             if write is None and path == "/" and len(tokens) == 1 and valid_token(tokens[0], settings.token):
                 self.send_body(302, b"", headers=[
-                    ("Location", "/"),
+                    ("Location", f"/#bw-key={application.api_key}"),
                     # 0.2.0 kept the persistent token in this cookie for 30 days.
                     ("Set-Cookie", LEGACY_COOKIE_CLEAR),
                     ("Set-Cookie", session_cookie(application.session, port)),
@@ -249,6 +264,12 @@ class RequestHandler(BaseHTTPRequestHandler):
                     self.send_error(401)
                 else:
                     self._serve_file("login.html", 401)
+                return
+            if path.startswith("/api/") and not authenticated_api(
+                self.headers.get_all("Cookie", []), self.headers.get_all("X-Beyin-Web-Key", []),
+                application.session, application.api_key, port,
+            ):
+                self.send_error(401)
                 return
         if write is not None:
             self._write(*write, port)

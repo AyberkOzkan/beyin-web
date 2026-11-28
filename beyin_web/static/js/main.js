@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
-import { get, startPulse } from "./api.js";
+import { consumeKey, get, startPulse } from "./api.js";
 import { LANGUAGES, chooseLanguage, storedLanguage, setMessages, t, formatDate, formatTime } from "./i18n.js";
 import { el, icon, prepareIcons } from "./dom.js";
 import { parseRoute, consumeQuiet } from "./router.js";
@@ -25,6 +25,8 @@ import * as reports from "./pages/reports.js";
 import * as goals from "./pages/goals.js";
 import { quickJump } from "./components/quick-jump.js";
 import { vaultSwitcher } from "./components/vault-switcher.js";
+
+consumeKey();
 
 let jump;
 let vaultCard;
@@ -93,7 +95,7 @@ function route() {
 function showLogin() {
   unauthorized = true;
   stopPulse();
-  if (!translationsReady) { location.replace("/"); return; }
+  if (!translationsReady) { location.replace("/login"); return; }
   currentPage?.destroy();
   cancelFocus();
   drawer?.close();

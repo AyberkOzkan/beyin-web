@@ -226,6 +226,7 @@ class ShellTests(BrowserTestCase):
         self.assertEqual(records.text, f"{count} kayıt")
 
     def test_token_entry_and_api_unauthorized(self) -> None:
+        from time import monotonic
         from selenium.webdriver.support.ui import WebDriverWait
         token = "e2e_session_secret"
         settings = replace(self.settings, token_enabled=True, token=token)
@@ -243,6 +244,28 @@ class ShellTests(BrowserTestCase):
             self.wait_for("#vault-records")
             self.assertNotIn(token, self.driver.current_url)
             self.assertNotIn("?t=", self.driver.current_url)
+            self.assertNotIn("bw-key", self.driver.current_url)
+            self.assertTrue(self.driver.execute_script('return localStorage.getItem("beyin-web-key")'))
+            self.assertEqual(self.console_errors(), [])
+            self.driver.execute_script('localStorage.removeItem("beyin-web-key")')
+            self.driver.refresh()
+            WebDriverWait(self.driver, 3).until(lambda driver: (
+                driver.find_elements("css selector", "#login-screen")
+                or driver.current_url == address + "/login"
+            ))
+            stable_url = self.driver.current_url
+            stable_since = monotonic()
+
+            def login_url_stays_stable(_: object) -> bool:
+                self.assertEqual(self.driver.current_url, stable_url)
+                return monotonic() - stable_since >= 3
+
+            WebDriverWait(self.driver, 4).until(login_url_stays_stable)
+            self.assertIn("terminalde", self.text("body"))
+            self.assertTrue(all("401" in entry["message"] for entry in self.console_errors()))
+            self.driver.get(address + "/?t=" + token)
+            self.wait_for("#shell:not([hidden])")
+            self.wait_for("#vault-records")
             self.assertEqual(self.console_errors(), [])
             self.driver.delete_all_cookies()
             self.driver.execute_script("import('/static/js/api.js').then(api => api.get('/api/v1/pulse').catch(() => {}))")

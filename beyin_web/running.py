@@ -2,15 +2,17 @@
 # Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 from __future__ import annotations
 
+import hmac
 import http.client
 import json
 import os
 import re
+import secrets
 import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from beyin_web.domain.obsidian import obsidian_vault_uri
+from beyin_web.http.security import running_proof
 
 if TYPE_CHECKING:
     from beyin_web.http.server import BeyinHTTPServer
@@ -79,7 +81,6 @@ def remove_running(server: BeyinHTTPServer) -> None:
 
 def find_running(vault: Path, directory: Path, read_only: bool = False) -> int | None:
     vault = vault.resolve()
-    expected = obsidian_vault_uri(str(vault))
     try:
         paths = sorted((directory / "running").glob("*.json"))
     except OSError:
@@ -91,13 +92,16 @@ def find_running(vault: Path, directory: Path, read_only: bool = False) -> int |
         port = int(value["port"])
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
         try:
-            headers = {"Cookie": f'bw_session_{port}={value["session"]}'} if value["session"] else {}
-            connection.request("GET", "/api/v1/pulse", headers=headers)
+            nonce = secrets.token_hex(16)
+            connection.request("GET", f"/api/v1/proof?nonce={nonce}")
             response = connection.getresponse()
-            body = response.read(65536)
-            if response.status == 200 and json.loads(body).get("obsidian_uri") == expected:
+            body = response.read(4096)
+            proof = json.loads(body).get("proof") if response.status == 200 else None
+            if isinstance(proof, str) and hmac.compare_digest(proof, running_proof(
+                value["session"], nonce, value["vault"], value["read_only"],
+            )):
                 return port
-        except (OSError, ValueError, AttributeError, http.client.HTTPException):
+        except (OSError, ValueError, TypeError, AttributeError, http.client.HTTPException):
             pass
         finally:
             connection.close()

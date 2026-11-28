@@ -58,6 +58,21 @@ def authenticated(cookies: Sequence[str], token: str, port: int) -> bool:
     return session is not None and valid_token(session.value, token)
 
 
+def authenticated_api(
+    cookies: Sequence[str], key_headers: Sequence[str], session: str, api_key: str, port: int,
+) -> bool:
+    return (
+        authenticated(cookies, session, port)
+        and len(key_headers) == 1
+        and valid_token(key_headers[0], api_key)
+    )
+
+
+def running_proof(session: str, nonce: str, vault: str, read_only: bool) -> str:
+    message = f"beyin-web-running\n{nonce}\n{vault}\n{int(read_only)}"
+    return hmac.new(session.encode("utf-8"), message.encode("utf-8"), "sha256").hexdigest()
+
+
 LEGACY_COOKIE_CLEAR = "bw_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"
 
 

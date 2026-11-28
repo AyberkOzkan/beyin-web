@@ -555,10 +555,13 @@ class BackupCase(unittest.TestCase):
                     urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
                 )
                 base = ""
+                api_key = None
 
                 def request(method: str, path: str, body: object = None):
                     headers = {"Origin": base.rstrip("/"), "X-Beyin-Web": "1",
                                "Content-Type": "application/json"}
+                    if api_key is not None:
+                        headers["X-Beyin-Web-Key"] = api_key
                     data_bytes = json.dumps(body).encode("utf-8") if body is not None else None
                     query = urllib.request.Request(base + path, data=data_bytes, headers=headers, method=method)
                     try:
@@ -577,6 +580,11 @@ class BackupCase(unittest.TestCase):
                         base = f"http://127.0.0.1:{parsed.port}/"
                         with opener.open(address, timeout=5) as response:
                             response.read()
+                            if token_enabled:
+                                fragment = urllib.parse.urlsplit(response.geturl()).fragment
+                                self.assertTrue(fragment.startswith("bw-key="))
+                                api_key = fragment.removeprefix("bw-key=")
+                                self.assertTrue(api_key)
                         status, pulse = request("GET", "api/v1/pulse")
                         self.assertEqual(status, 200)
                         self.assertEqual(pulse["backup_view"], {

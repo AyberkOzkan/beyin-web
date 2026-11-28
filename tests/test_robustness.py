@@ -14,7 +14,6 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from beyin_web import running
-from beyin_web.domain.obsidian import obsidian_vault_uri
 
 
 class RunningModeTests(unittest.TestCase):
@@ -35,16 +34,21 @@ class RunningModeTests(unittest.TestCase):
 
     def test_reuse_requires_matching_mode_and_accepts_legacy_writable_lock(self) -> None:
         self.lock(7400)
-        with patch("beyin_web.running.http.client.HTTPConnection") as connection:
+        nonce = "0123456789abcdef" * 2
+        with patch("beyin_web.running.http.client.HTTPConnection") as connection, \
+                patch("beyin_web.running.secrets.token_hex", return_value=nonce):
             response = connection.return_value.getresponse.return_value
             response.status = 200
             response.read.return_value = json.dumps({
-                "obsidian_uri": obsidian_vault_uri(str(self.vault)),
+                "proof": running.running_proof("", nonce, str(self.vault), False),
             }).encode("utf-8")
             self.assertIsNone(running.find_running(self.vault, self.directory, read_only=True))
             connection.assert_not_called()
             self.assertEqual(running.find_running(self.vault, self.directory), 7400)
             self.lock(7401, read_only=True)
+            response.read.return_value = json.dumps({
+                "proof": running.running_proof("", nonce, str(self.vault), True),
+            }).encode("utf-8")
             self.assertEqual(running.find_running(self.vault, self.directory, read_only=True), 7401)
 
     def test_read_only_field_must_be_boolean(self) -> None:

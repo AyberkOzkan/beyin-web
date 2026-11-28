@@ -4,6 +4,91 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { get, ApiError, startPulse } from "../../beyin_web/static/js/api.js";
 
+let keyModule = 0;
+
+async function withKeyEnvironment(run, { hash = "#/", storedKey = null, blockedStorage = false } = {}) {
+  const originals = Object.fromEntries(["location", "history", "localStorage", "fetch", "document"].map(name => [name, globalThis[name]]));
+  const stored = new Map(storedKey == null ? [] : [["beyin-web-key", storedKey]]);
+  const replacements = [];
+  const requests = [];
+  globalThis.location = { origin: "http://127.0.0.1:7373", pathname: "/", search: "?view=home", hash };
+  globalThis.history = { replaceState: (...args) => { replacements.push(args); } };
+  globalThis.localStorage = {
+    getItem(name) { if (blockedStorage) throw new Error("storage blocked"); return stored.get(name) ?? null; },
+    setItem(name, value) { if (blockedStorage) throw new Error("storage blocked"); stored.set(name, value); },
+  };
+  globalThis.document = new EventTarget();
+  globalThis.fetch = async (url, options) => { requests.push({ url, options }); return new Response("{}"); };
+  try {
+    const api = await import(`../../beyin_web/static/js/api.js?key-test=${++keyModule}`);
+    await run({ api, stored, replacements, requests });
+  } finally {
+    for (const [name, value] of Object.entries(originals)) {
+      if (value === undefined) delete globalThis[name];
+      else globalThis[name] = value;
+    }
+  }
+}
+
+test("consumeKey stores the fragment key, removes it from the URL and sends it on GET and POST", async () => {
+  const key = "new_api_key_0123456789-ABC";
+  await withKeyEnvironment(async ({ api, stored, replacements, requests }) => {
+    api.consumeKey();
+    assert.equal(stored.get("beyin-web-key"), key);
+    assert.deepEqual(replacements, [[null, "", "/?view=home#/"]]);
+    await api.get("/api/v1/pulse");
+    await api.post("/api/v1/goals", { title: "Goal" });
+    assert.deepEqual(requests.map(request => request.options.headers["X-Beyin-Web-Key"]), [key, key]);
+    assert.equal(requests[1].options.headers["X-Beyin-Web"], "1");
+  }, { hash: `#bw-key=${key}`, storedKey: "previous_api_key_0123456789" });
+});
+
+test("consumeKey leaves invalid fragments and stored keys unchanged", async () => {
+  const key = "stored_api_key_0123456789";
+  for (const hash of ["#bw-key=kisa", "#/projeler", `#bw-key=${"a".repeat(257)}`, "#bw-key=invalid.key.0123456789"]) {
+    await withKeyEnvironment(async ({ api, stored, replacements, requests }) => {
+      api.consumeKey();
+      assert.deepEqual(replacements, [], hash);
+      assert.equal(location.hash, hash);
+      assert.equal(stored.get("beyin-web-key"), key);
+      await api.get("/api/v1/pulse");
+      assert.equal(requests[0].options.headers["X-Beyin-Web-Key"], key);
+    }, { hash, storedKey: key });
+  }
+});
+
+test("consumeKey works in memory when localStorage cannot be read or written", async () => {
+  const key = "memory_api_key_0123456789";
+  await withKeyEnvironment(async ({ api, replacements, requests }) => {
+    await api.get("/api/v1/pulse");
+    assert.equal(requests[0].options.headers["X-Beyin-Web-Key"], undefined);
+    api.consumeKey();
+    assert.deepEqual(replacements, [[null, "", "/?view=home#/"]]);
+    await api.get("/api/v1/pulse");
+    assert.equal(requests[1].options.headers["X-Beyin-Web-Key"], key);
+  }, { hash: `#bw-key=${key}`, blockedStorage: true });
+});
+
+test("a 401 emits unauthorized while retaining the key for the next request", async () => {
+  const key = "stored_api_key_0123456789";
+  await withKeyEnvironment(async ({ api, stored }) => {
+    let unauthorized = 0;
+    document.addEventListener("beyin:unauthorized", () => unauthorized++);
+    const headers = [];
+    globalThis.fetch = async (url, options) => {
+      headers.push(options.headers);
+      return headers.length === 1
+        ? new Response('{"error":{"code":"unauthorized","message":"unauthorized"}}', { status: 401 })
+        : new Response("{}");
+    };
+    await assert.rejects(api.get("/api/v1/pulse"), { code: "unauthorized" });
+    assert.equal(unauthorized, 1);
+    await api.get("/api/v1/pulse");
+    assert.deepEqual(headers.map(header => header["X-Beyin-Web-Key"]), [key, key]);
+    assert.equal(stored.get("beyin-web-key"), key);
+  }, { storedKey: key });
+});
+
 test("API reuses ETags and cached JSON on 304", async () => {
   const original = globalThis.fetch;
   const requests = [];
