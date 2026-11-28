@@ -2,6 +2,8 @@
 
 ## Yayımlanmamış
 
+- Arayüz: üst çubuktaki kutu artık her şeye tek giriş (tıkla, `Ctrl K` ya da `/`); kısayol kutunun üstünde yazıyor. Yan menüdeki yedek seçicisi yazılı “Yedekler” düğmesiyle açılıyor. Grafik süzgeçleri aynı hizada. Kenar karalamaları sayfa içinde gezinirken yer değiştirmiyor.
+
 - Güvenlik: aynı makinede başka bir porttaki program beyin-web'in oturum çerezini alsa bile API'yi çağıramıyor (API artık yalnızca giriş bağlantısıyla gelen ikinci bir anahtarı kabul ediyor); kapanmış bir beyin-web'in portuna oturan başka bir program, açık sunucu sanılıp oturum bilgisini ve giriş belirtecini alamıyor.
 
 - Sağlamlık: yedekte aynı ada düşen ya da Windows aygıt adı taşıyan dosyalar reddediliyor; Linux ve macOS'ta açılan yedek yalnızca kullanıcıya açık; sunucu yavaş ya da çok sayıda bağlantıya karşı sınırlı; 4 MB'tan büyük notlar okunmuyor; Linux ve macOS'ta vault'a yazma ve okuma üst klasör sembolik bağlarıyla dışarı kaçamıyor.
