@@ -25,10 +25,11 @@ from beyin_web import __version__
 from beyin_web.__main__ import bind_server, main, parse_args
 from beyin_web.backup import (
     EXTRACTED_MARKER, MANIFEST, create_backup, default_backup_dir, extract_backup,
-    extracted_dir, list_backups, open_backup, verify_backup,
+    extracted_dir, first_run_info, first_run_pending, list_backups, open_backup, restore_backup, verify_backup,
 )
 from beyin_web.config import Settings, load_settings
 from beyin_web.http.server import BeyinHTTPServer
+from beyin_web.install import remember_vault
 from beyin_web.runtime.beyin_cli import BeyinRuntime
 from beyin_web.vault.records import classify
 from beyin_web.vault.scan import MarkdownSource
@@ -50,6 +51,84 @@ class BackupCase(unittest.TestCase):
 
     def create(self, **kwargs: object):
         return create_backup(self.vault, self.target, now=self.now, beyin_version="1.2.3", **kwargs)
+
+    def test_restore_uses_new_vaults_and_preserves_existing_files(self) -> None:
+        settings = Settings(vault=self.vault, config_dir=self.root / "config", backup_dir=self.target)
+        remember_vault(settings.config_dir, self.vault, "en")
+        info = self.create()
+        before = {path: (path.read_bytes(), path.stat().st_mtime_ns)
+                  for path in self.vault.rglob("*") if path.is_file()}
+        destination = restore_backup(settings, info.id)
+        self.assertEqual(destination, self.vault.with_name(f"{self.vault.name} (yedekten)"))
+        self.assertFalse((destination / EXTRACTED_MARKER).exists())
+        self.assertFalse(first_run_pending(settings))
+        before.update({path: (path.read_bytes(), path.stat().st_mtime_ns)
+                       for path in destination.rglob("*") if path.is_file()})
+        first_stamp = destination.stat().st_mtime_ns
+        vault_stamp = self.vault.stat().st_mtime_ns
+        second = restore_backup(settings, info.id)
+        self.assertEqual(second, self.vault.with_name(f"{self.vault.name} (yedekten 2)"))
+        self.assertEqual(destination.stat().st_mtime_ns, first_stamp)
+        self.assertEqual(self.vault.stat().st_mtime_ns, vault_stamp)
+        self.assertFalse((second / EXTRACTED_MARKER).exists())
+        for path, expected in before.items():
+            self.assertEqual((path.read_bytes(), path.stat().st_mtime_ns), expected)
+        config = json.loads((settings.config_dir / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(config["vault"], str(second))
+        self.assertEqual(config["language"], "en")
+        self.assertEqual(settings.vault, self.vault)
+
+    def test_restore_rejects_unverified_unsafe_missing_and_occupied_targets(self) -> None:
+        settings = Settings(vault=self.vault, config_dir=self.root / "config", backup_dir=self.target)
+        with self.assertRaises(LookupError):
+            restore_backup(settings, "0" * 12)
+        info = self.create()
+        archive = self.target / info.file
+        checksum = archive.with_name(info.file + ".sha256")
+        checksum.write_text("wrong", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "^unverified$"):
+            restore_backup(settings, info.id)
+        destination = self.vault.with_name(f"{self.vault.name} (yedekten)")
+        self.assertFalse(destination.exists())
+        with zipfile.ZipFile(archive, "w") as output:
+            output.writestr("../escape.md", "unsafe")
+        checksum.write_text(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {info.file}\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "^unsafe_entry$"):
+            restore_backup(settings, info.id)
+        self.assertFalse(destination.exists())
+        self.assertFalse(destination.with_name(destination.name + ".partial").exists())
+        info = self.create()
+        for number in range(1, 21):
+            suffix = "yedekten" if number == 1 else f"yedekten {number}"
+            self.vault.with_name(f"{self.vault.name} ({suffix})").mkdir()
+        with self.assertRaisesRegex(FileExistsError, "restore_target_exists"):
+            restore_backup(settings, info.id)
+
+    def test_first_run_cache_tracks_marker_and_directory(self) -> None:
+        settings = Settings(vault=self.vault, config_dir=self.root / "config", backup_dir=self.target)
+        self.assertIsNone(first_run_info(settings))
+        remember_vault(settings.config_dir, self.vault)
+        self.assertIsNone(first_run_info(settings))
+        info = self.create()
+        with patch("beyin_web.backup.list_backups", wraps=list_backups) as listing:
+            value = first_run_info(settings)
+            self.assertEqual(first_run_info(settings), value)
+            self.assertEqual(listing.call_count, 1)
+        self.assertEqual(value, {"count": 1, "dir": str(self.target), "newest": {
+            "id": info.id, "label": self.vault.name, "created_at": info.created_at}})
+        self.assertIsNone(first_run_info(replace(settings, backup_view={"label": "Backup"})))
+
+    def test_restore_preserves_existing_partial_directory(self) -> None:
+        settings = Settings(vault=self.vault, config_dir=self.root / "config", backup_dir=self.target)
+        info = self.create()
+        partial = self.vault.with_name(f"{self.vault.name} (yedekten).partial")
+        partial.mkdir()
+        existing = partial / "keep.txt"
+        existing.write_text("keep", encoding="utf-8")
+        before = (existing.read_bytes(), existing.stat().st_mtime_ns, partial.stat().st_mtime_ns)
+        destination = restore_backup(settings, info.id)
+        self.assertEqual(destination.name, f"{self.vault.name} (yedekten 2)")
+        self.assertEqual((existing.read_bytes(), existing.stat().st_mtime_ns, partial.stat().st_mtime_ns), before)
 
     def test_archive_manifest_checksum_collision_and_unchanged_vault(self) -> None:
         for relative in (".git/config", "node_modules/package/index.js", "notes/node_modules/hidden.js",
@@ -428,7 +507,8 @@ class BackupAPICase(unittest.TestCase):
         self.root = Path(temporary.name)
         self.vault = make_vault(self.root)
         self.target = self.root / "backups"
-        self.settings = Settings(vault=self.vault, port=0, token_enabled=False, backup_dir=self.target)
+        self.settings = Settings(vault=self.vault, port=0, token_enabled=False, backup_dir=self.target,
+                                 config_dir=self.root / "config")
 
     def start_server(self, *, read_only: bool = False, target: Path | None = None) -> None:
         settings = replace(self.settings, read_only=read_only, backup_dir=target or self.target)
@@ -454,7 +534,56 @@ class BackupAPICase(unittest.TestCase):
         connection.request(method, path, body=json.dumps(body) if body is not None else None,
                            headers=headers)
         response = connection.getresponse()
-        return response.status, json.loads(response.read())
+        raw = response.read()
+        return response.status, json.loads(raw) if raw else None
+
+    def test_first_run_pulse_dismiss_and_restore(self) -> None:
+        self.start_server()
+        pulse_path = "/api/v1/pulse"
+        self.assertIsNone(self.request("GET", path=pulse_path)[1]["first_run"])
+        remember_vault(self.settings.config_dir, self.vault)
+        self.assertIsNone(self.request("GET", path=pulse_path)[1]["first_run"])
+        _, item = self.request("POST", {})
+        first_run = self.request("GET", path=pulse_path)[1]["first_run"]
+        self.assertEqual(first_run["count"], 1)
+        self.assertEqual(first_run["newest"]["id"], item["id"])
+        self.assertEqual(self.request("POST", {}, path="/api/v1/backups/first-run/dismiss"), (204, None))
+        self.assertIsNone(self.request("GET", path=pulse_path)[1]["first_run"])
+        status, result = self.request("POST", {}, path=f'/api/v1/backups/{item["id"]}/restore')
+        self.assertEqual(status, 201)
+        self.assertEqual(result, {"vault_name": f"{self.vault.name} (yedekten)"})
+        self.assertNotIn(str(self.root), json.dumps(result))
+        self.assertEqual(self.server.settings.vault, self.vault)
+
+    def test_restore_is_forbidden_but_dismiss_allowed_in_read_only(self) -> None:
+        remember_vault(self.settings.config_dir, self.vault)
+        self.start_server(read_only=True)
+        status, result = self.request("POST", {}, path="/api/v1/backups/012345abcdef/restore")
+        self.assertEqual((status, result["error"]["code"]), (403, "read_only"))
+        self.assertEqual(self.request("POST", {}, path="/api/v1/backups/first-run/dismiss"), (204, None))
+        self.assertFalse(first_run_pending(self.settings))
+
+    def test_restore_error_mapping_and_request_validation(self) -> None:
+        self.start_server()
+        path = "/api/v1/backups/012345abcdef/restore"
+        for error, expected_status, code in (
+            (LookupError(), 404, "not_found"),
+            (ValueError("unverified"), 409, "backup_unverified"),
+            (ValueError("unsafe_entry"), 422, "backup_unsafe"),
+            (ValueError("too_large"), 422, "backup_unsafe"),
+            (FileExistsError(), 409, "restore_target_exists"),
+            (TimeoutError(), 504, "timeout"),
+            (OSError("private path"), 500, "backup_failed"),
+        ):
+            with self.subTest(code=code), patch("beyin_web.http.backups.restore_backup", side_effect=error):
+                status, payload = self.request("POST", {}, path=path)
+            self.assertEqual((status, payload["error"]["code"]), (expected_status, code))
+            self.assertNotIn("private path", json.dumps(payload))
+        with patch("beyin_web.http.backups.restore_backup") as restoring:
+            self.assertEqual(self.request("POST", {"unexpected": True}, path=path)[0], 400)
+            self.assertEqual(self.request("POST", {}, origin=False, path=path)[0], 403)
+            self.assertEqual(self.request("POST", {}, path="/api/v1/backups/invalid/restore")[0], 404)
+        restoring.assert_not_called()
 
     def test_get_and_post(self) -> None:
         self.start_server()
@@ -496,7 +625,9 @@ class BackupAPICase(unittest.TestCase):
 
     def test_open_in_read_only_and_backup_view(self) -> None:
         self.settings = replace(self.settings, backup_view={"label": "Previous backup"})
+        remember_vault(self.settings.config_dir, self.vault)
         self.start_server(read_only=True)
+        self.assertIsNone(self.request("GET", path="/api/v1/pulse")[1]["first_run"])
         path = "/api/v1/backups/012345abcdef/open"
         with patch("beyin_web.http.backups.open_backup", return_value="http://127.0.0.1:7374/") as opening:
             status, payload = self.request("POST", {}, path=path)
@@ -504,6 +635,10 @@ class BackupAPICase(unittest.TestCase):
         self.assertEqual(payload, {"url": "http://127.0.0.1:7374/"})
         self.assertEqual(urllib.parse.urlsplit(payload["url"]).hostname, "127.0.0.1")
         opening.assert_called_once_with(self.server.settings, "012345abcdef")
+        self.assertFalse(first_run_pending(self.settings))
+        self.assertIsNone(self.request("GET", path="/api/v1/pulse")[1]["first_run"])
+        status, payload = self.request("POST", {}, path="/api/v1/backups/012345abcdef/restore")
+        self.assertEqual((status, payload["error"]["code"]), (403, "read_only"))
 
     def test_open_error_mapping(self) -> None:
         self.start_server()

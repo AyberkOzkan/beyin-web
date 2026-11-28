@@ -114,7 +114,19 @@ function showStopped() {
     el("h1", {}, t("settings.stopped.title")), el("p", {}, t("settings.stopped.message"))));
 }
 
+import { firstRunDialog } from "./components/first-run-dialog.js";
+
 let lastBeyinStamp;
+let firstRunShown = false;
+let pendingFirstRun = null;
+let firstRunWindow;
+
+function showPendingFirstRun() {
+  if (firstRunShown || !pendingFirstRun || document.querySelector("dialog[open], [popover]:popover-open")) return;
+  firstRunShown = true;
+  firstRunWindow.show(pendingFirstRun);
+  pendingFirstRun = null;
+}
 
 function updateBackupTitle() {
   const prefix = t("backup.titlePrefix");
@@ -160,6 +172,8 @@ function updatePulse(data) {
   vaultCard.update(data);
   document.getElementById("vault-pulse-error").hidden = true;
   updateBackupView(data.backup_view);
+  pendingFirstRun = data.first_run ?? null;
+  showPendingFirstRun();
   if (changed) document.dispatchEvent(new CustomEvent("beyin:changed", { detail: data }));
   return changed;
 }
@@ -202,6 +216,13 @@ function buildShell(pulse) {
   settings = settingsDrawer({ language, onStopped: showStopped });
   jump = quickJump({ pages: navigation.map(([page, href, icon]) => ({ title: t(`page.${page}.title`), href, icon })) });
   document.body.append(drawer.root, settings.root, jump.root);
+  firstRunWindow = firstRunDialog({ onDone: () => { pendingFirstRun = null; } });
+  document.body.append(firstRunWindow.root);
+  for (const root of [drawer.root, settings.root, jump.root]) {
+    root.addEventListener("close", () => setTimeout(showPendingFirstRun, 0));
+    new MutationObserver(() => setTimeout(showPendingFirstRun, 0)).observe(root, { attributes: true });
+  }
+  document.addEventListener("toggle", () => setTimeout(showPendingFirstRun, 0), true);
   document.getElementById("topbar").replaceChildren(
     el("label", { class: "global-search" }, icon("search"), search, el("kbd", {}, t("shell.searchShortcut"))),
     el("div", { id: "beyin-update-notice", class: "beyin-update-notice", role: "status", hidden: true }),

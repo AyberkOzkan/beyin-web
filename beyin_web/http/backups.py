@@ -5,7 +5,7 @@ from dataclasses import asdict
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from beyin_web.backup import backup_dir, create_backup, list_backups, open_backup
+from beyin_web.backup import backup_dir, clear_first_run, create_backup, list_backups, open_backup, restore_backup
 
 if TYPE_CHECKING:
     from beyin_web.http.server import BeyinHTTPServer, RequestHandler
@@ -45,11 +45,24 @@ def register_backups(server: BeyinHTTPServer) -> None:
         handler.send_json(asdict(item), 201)
 
     def open_view(handler: RequestHandler, match: re.Match[str], body: dict[str, object]) -> None:
+        run_backup(handler, match, body, restore=False)
+
+    def restore(handler: RequestHandler, match: re.Match[str], body: dict[str, object]) -> None:
+        if server.settings.read_only or server.settings.backup_view is not None:
+            handler._refuse(403, "read_only")
+            return
+        run_backup(handler, match, body, restore=True)
+
+    def run_backup(handler: RequestHandler, match: re.Match[str], body: dict[str, object], *, restore: bool) -> None:
         if body:
             handler._refuse(400, "bad_request")
             return
         try:
-            address = open_backup(server.settings, match.group("id"))
+            if restore:
+                destination = restore_backup(server.settings, match.group("id"))
+            else:
+                address = open_backup(server.settings, match.group("id"))
+                clear_first_run(server.settings)
         except LookupError:
             handler._refuse(404, "not_found")
             return
@@ -64,10 +77,29 @@ def register_backups(server: BeyinHTTPServer) -> None:
         except TimeoutError:
             handler._refuse(504, "timeout")
             return
+        except FileExistsError:
+            handler._refuse(409 if restore else 500, "restore_target_exists" if restore else "backup_failed")
+            return
         except OSError:
             handler._refuse(500, "backup_failed")
             return
-        handler.send_json({"url": address})
+        if restore:
+            handler.send_json({"vault_name": destination.name}, 201)
+        else:
+            handler.send_json({"url": address})
+
+    def dismiss(handler: RequestHandler, match: re.Match[str], body: dict[str, object]) -> None:
+        if body:
+            handler._refuse(400, "bad_request")
+            return
+        try:
+            clear_first_run(server.settings)
+        except OSError:
+            handler._refuse(500, "backup_failed")
+            return
+        handler.send_response(204)
+        handler.send_header("Content-Length", "0")
+        handler.end_headers()
 
     def missing_view(handler: RequestHandler, match: re.Match[str], body: dict[str, object]) -> None:
         handler._refuse(404, "not_found")
@@ -78,4 +110,9 @@ def register_backups(server: BeyinHTTPServer) -> None:
     opening = r"/api/v1/backups/(?P<id>[0-9a-f]{12})/open"
     server.control_patterns.add(opening)
     server.register_write(opening, open_view)
+    server.register_write(r"/api/v1/backups/(?P<id>[0-9a-f]{12})/restore", restore)
+    server.register_write(r"/api/v1/backups/(?![0-9a-f]{12}/restore$)[^/]+/restore", missing_view)
+    dismissal = r"/api/v1/backups/first-run/dismiss"
+    server.control_patterns.add(dismissal)
+    server.register_write(dismissal, dismiss)
     server.register_write(r"/api/v1/backups/(?![0-9a-f]{12}/open$)[^/]+/open", missing_view)

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
+from beyin_web.backup import create_backup
 from tests.e2e.support import PageTestCase
 
 
@@ -128,3 +131,71 @@ class BackupViewTests(PageTestCase):
         self.wait_until(lambda driver: driver.title.startswith("Yedek · "))
         self.assertEqual(self.console_errors(), [])
         self.assert_clean_text()
+
+class FirstRunBackupTests(PageTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.backup_dir = self.vault.parent / "first-run-backups"
+        create_backup(self.vault, self.backup_dir,
+                      now=datetime(2026, 11, 28, tzinfo=timezone.utc), beyin_version=None)
+        self.restart_server()
+        self.marker = self.server.settings.config_dir / "first-run"
+        self.marker.parent.mkdir(parents=True, exist_ok=True)
+        self.marker.touch()
+
+    def test_dismiss_persists_and_focus_stays_inside(self) -> None:
+        from selenium.webdriver.common.keys import Keys
+
+        self.open()
+        self.wait_for(".first-run-dialog[open]")
+        self.assertFalse(self.wait_for(".first-run-proceed").is_enabled())
+        self.assertTrue(self.driver.execute_script(
+            "return document.querySelector('.first-run-dialog').contains(document.activeElement)"))
+        for _ in range(6):
+            self.driver.switch_to.active_element.send_keys(Keys.TAB)
+            self.assertTrue(self.driver.execute_script(
+                "return document.querySelector('.first-run-dialog').contains(document.activeElement)"))
+        self.assert_no_overflow((1024, 1440))
+        self.wait_for(".first-run-later").click()
+        self.wait_until(lambda driver: not self.all(".first-run-dialog[open]"))
+        self.assertFalse(self.marker.exists())
+        self.driver.refresh()
+        self.wait_for('.home-page[aria-busy="false"]')
+        self.assertEqual(self.all(".first-run-dialog[open]"), [])
+        self.assertEqual(self.console_errors(), [])
+
+    def test_restore_shows_success_and_creates_new_vault(self) -> None:
+        self.open()
+        self.wait_for(".first-run-dialog[open]")
+        self.wait_for('.first-run-choice[data-choice="open"]').click()
+        self.wait_for('.first-run-choice[data-choice="restore"]').click()
+        self.assertEqual(self.wait_for('.first-run-choice[data-choice="open"]').get_attribute("aria-pressed"), "false")
+        self.assertTrue(self.wait_for(".first-run-proceed").is_enabled())
+        self.wait_for(".first-run-proceed").click()
+        self.wait_for(".first-run-success:not([hidden])")
+        destination = self.vault.with_name(f"{self.vault.name} (yedekten)")
+        self.assertTrue(destination.is_dir())
+        self.assertFalse((destination / ".beyin-web-backup").exists())
+        self.assertIn(destination.name, self.text(".first-run-success"))
+        self.assertFalse(self.marker.exists())
+        self.assert_no_overflow((1024, 1440))
+        self.wait_for(".first-run-done").click()
+        self.wait_until(lambda driver: not self.all(".first-run-dialog[open]"))
+        self.assertEqual(self.console_errors(), [])
+
+    def test_without_marker_no_dialog_is_shown(self) -> None:
+        self.marker.unlink()
+        self.open()
+        self.wait_for('.home-page[aria-busy="false"]')
+        self.assertEqual(self.all(".first-run-dialog[open]"), [])
+        self.assertEqual(self.console_errors(), [])
+
+    def test_escape_dismisses_the_first_run(self) -> None:
+        from selenium.webdriver.common.keys import Keys
+
+        self.open()
+        self.wait_for(".first-run-dialog[open]")
+        self.driver.switch_to.active_element.send_keys(Keys.ESCAPE)
+        self.wait_until(lambda driver: not self.all(".first-run-dialog[open]"))
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(self.console_errors(), [])

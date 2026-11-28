@@ -21,7 +21,7 @@ from urllib.parse import urlencode
 from beyin_web import __version__
 from beyin_web import running
 from beyin_web.config import Settings
-from beyin_web.install import data_directory
+from beyin_web.install import data_directory, remember_vault
 from beyin_web.vault.records import classify
 from beyin_web.vault.scan import MarkdownSource
 
@@ -30,6 +30,8 @@ MANIFEST = "beyin-web-backup.json"
 MAX_MANIFEST_SIZE = 1024 * 1024
 _backup_lock = threading.Lock()
 _open_lock = threading.Lock()
+_first_run_lock = threading.Lock()
+_first_run_cache: tuple[object, dict[str, object] | None] | None = None
 EXTRACTED_MARKER = ".beyin-web-backup"
 MAX_EXTRACTED_SIZE = 2 * 1024 * 1024 * 1024
 MAX_ENTRIES = 50_000
@@ -54,6 +56,40 @@ def default_backup_dir(vault: Path) -> Path:
 
 def backup_dir(settings: Settings) -> Path:
     return (settings.backup_dir or default_backup_dir(settings.vault)).resolve()
+
+
+def first_run_pending(settings: Settings) -> bool:
+    return (settings.config_dir / "first-run").exists()
+
+
+def clear_first_run(settings: Settings) -> None:
+    (settings.config_dir / "first-run").unlink(missing_ok=True)
+
+
+def first_run_info(settings: Settings) -> dict[str, object] | None:
+    global _first_run_cache
+    if settings.backup_view is not None or not first_run_pending(settings):
+        return None
+    target = backup_dir(settings)
+    with _first_run_lock:
+        try:
+            marker_stamp = (settings.config_dir / "first-run").stat().st_mtime_ns
+        except FileNotFoundError:
+            return None
+        try:
+            directory_stamp = target.stat().st_mtime_ns
+        except FileNotFoundError:
+            directory_stamp = None
+        key = (settings.config_dir, target, marker_stamp, directory_stamp)
+        if _first_run_cache is None or _first_run_cache[0] != key:
+            items = list_backups(target)
+            newest = items[0] if items else None
+            value = {"count": len(items), "dir": str(target), "newest": {
+                "id": newest.id, "label": newest.vault_name if newest.vault_name is not None else newest.file,
+                "created_at": newest.created_at,
+            }} if newest else None
+            _first_run_cache = (key, value)
+        return _first_run_cache[1]
 
 
 def _digest(path: Path) -> str:
@@ -98,7 +134,7 @@ def extracted_dir(zip_path: Path) -> Path:
     return data_directory() / "backups" / zip_path.stem
 
 
-def extract_backup(zip_path: Path, destination: Path) -> Path:
+def extract_backup(zip_path: Path, destination: Path, *, replace_existing: bool = True) -> Path:
     digest = _digest(zip_path)
     destination = destination.absolute()
     partial = destination.with_name(destination.name + ".partial")
@@ -109,8 +145,11 @@ def extract_backup(zip_path: Path, destination: Path) -> Path:
         elif path.exists():
             shutil.rmtree(path)
 
-    remove(partial)
-    if destination.is_dir() and not destination.is_symlink():
+    if replace_existing:
+        remove(partial)
+    elif destination.exists() or destination.is_symlink() or partial.exists() or partial.is_symlink():
+        raise FileExistsError(destination)
+    if replace_existing and destination.is_dir() and not destination.is_symlink():
         marker = destination / EXTRACTED_MARKER
         try:
             if not marker.is_symlink() and marker.read_text(encoding="utf-8") == digest:
@@ -150,12 +189,49 @@ def extract_backup(zip_path: Path, destination: Path) -> Path:
                             raise ValueError("too_large")
                         output.write(chunk)
             (partial / EXTRACTED_MARKER).write_text(digest, encoding="utf-8")
-            remove(destination)
-            os.replace(partial, destination)
+            if replace_existing:
+                remove(destination)
+                os.replace(partial, destination)
+            elif os.name == "nt":
+                # Windows refuses to replace an existing directory.
+                os.replace(partial, destination)
+            else:
+                # Reserve the name exclusively before replacing our own empty directory.
+                destination.mkdir()
+                try:
+                    os.replace(partial, destination)
+                except BaseException:
+                    destination.rmdir()
+                    raise
         except BaseException:
             remove(partial)
             raise
     return destination
+
+
+def restore_backup(settings: Settings, backup_id: str) -> Path:
+    with _open_lock:
+        target = backup_dir(settings)
+        item = next((item for item in list_backups(target) if item.id == backup_id), None)
+        if item is None:
+            raise LookupError(backup_id)
+        archive = target / item.file
+        if not verify_backup(archive):
+            raise ValueError("unverified")
+        for number in range(1, 21):
+            suffix = "yedekten" if number == 1 else f"yedekten {number}"
+            destination = settings.vault.with_name(f"{settings.vault.name} ({suffix})")
+            try:
+                extract_backup(archive, destination, replace_existing=False)
+            except FileExistsError:
+                continue
+            except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError) as error:
+                raise OSError("backup_failed") from error
+            (destination / EXTRACTED_MARKER).unlink()
+            remember_vault(settings.config_dir, destination, None)
+            clear_first_run(settings)
+            return destination
+        raise FileExistsError("restore_target_exists")
 
 
 def open_backup(settings: Settings, backup_id: str) -> str:

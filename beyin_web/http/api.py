@@ -184,6 +184,8 @@ class API:
             available = self.server.runtime.available
             stamp = None
             if path == "pulse":
+                from beyin_web.backup import first_run_info
+
                 stamp = self.server.runtime.stamped_version() if available else None
                 if hasattr(self, "_last_beyin_stamp") and self._last_beyin_stamp != stamp:
                     self.server.runtime.forget_doctor()
@@ -201,6 +203,7 @@ class API:
                         "hidden_private": snapshot.hidden_private,
                         "language": self.server.settings.language,
                         "backup_view": self.server.settings.backup_view,
+                        "first_run": first_run_info(self.server.settings),
                         "read_only": self.server.settings.read_only,
                         "beyin": {"available": available, "stamp": stamp, "version": health["installed_version"],
                                   "up_to_date": health["up_to_date"]}}

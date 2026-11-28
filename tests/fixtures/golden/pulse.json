@@ -66,6 +66,7 @@
   "hidden_private": 3,
   "language": "tr",
   "backup_view": null,
+  "first_run": null,
   "read_only": false,
   "beyin": {
     "available": true,

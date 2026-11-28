@@ -141,6 +141,7 @@ def copy_package(data_dir: Path, source: Path | None = None) -> Path:
 def remember_vault(config_dir: Path, vault: Path, language: str | None = None) -> None:
     config_dir.mkdir(parents=True, exist_ok=True)
     path = config_dir / "config.json"
+    first_install = not path.exists()
     config = read_config(path)
     config["vault"] = str(vault)
     if language is not None:
@@ -148,6 +149,8 @@ def remember_vault(config_dir: Path, vault: Path, language: str | None = None) -
     temporary = path.with_name("config.json.new")
     temporary.write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     temporary.replace(path)
+    if first_install:
+        (config_dir / "first-run").touch()
 
 
 def _checked(value: str) -> str:

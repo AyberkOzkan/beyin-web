@@ -42,6 +42,14 @@ class InstallTestCase(unittest.TestCase):
 
 
 class PlanTests(InstallTestCase):
+    def test_remember_vault_marks_only_the_first_install(self) -> None:
+        marker = self.config / "first-run"
+        remember_vault(self.config, self.vault, "tr")
+        self.assertEqual(marker.read_bytes(), b"")
+        marker.unlink()
+        remember_vault(self.config, self.vault, "en")
+        self.assertFalse(marker.exists())
+
     def test_data_directory_per_platform(self) -> None:
         self.assertEqual(data_directory({"LOCALAPPDATA": str(self.root)}, "win32"), self.root / "beyin-web")
         self.assertEqual(data_directory({"XDG_DATA_HOME": str(self.root)}, "linux"), self.root / "beyin-web")
