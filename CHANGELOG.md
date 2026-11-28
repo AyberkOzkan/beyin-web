@@ -2,6 +2,8 @@
 
 ## Yayımlanmamış
 
+- Güvenlik: aynı makinede başka bir porttaki program beyin-web'in oturum çerezini alsa bile API'yi çağıramıyor (API artık yalnızca giriş bağlantısıyla gelen ikinci bir anahtarı kabul ediyor); kapanmış bir beyin-web'in portuna oturan başka bir program, açık sunucu sanılıp oturum bilgisini ve giriş belirtecini alamıyor.
+
 - Sağlamlık: yedekte aynı ada düşen ya da Windows aygıt adı taşıyan dosyalar reddediliyor; Linux ve macOS'ta açılan yedek yalnızca kullanıcıya açık; sunucu yavaş ya da çok sayıda bağlantıya karşı sınırlı; 4 MB'tan büyük notlar okunmuyor; Linux ve macOS'ta vault'a yazma ve okuma üst klasör sembolik bağlarıyla dışarı kaçamıyor.
 
 - Güvenlik düzeltmeleri: tuhaf adlı bir yedek artık uygulama verisini silemiyor; özeti gizlenen receipt Beyin aramasında da metin taşımıyor; kaçış içeren tırnaklı `visibility` anahtarı gizliliği aşmıyor; geri yüklenen yedekteki Beyin kodu onay verilene kadar çalıştırılmıyor; Windows başlatıcısı çalışma klasöründeki programları çalıştırmıyor; büyük/küçük harf çakışması gizli kaynağı saklamıyor; kapanmayan `[[` dizisi taramayı yavaşlatmıyor.
