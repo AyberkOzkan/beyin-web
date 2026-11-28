@@ -130,7 +130,15 @@ def _yaml(block: str) -> tuple[dict[str, object], str | None]:
             if quoted is None:
                 raise ValueError("Expected a top-level key")
             key, value = quoted.groups()
-            key = key[1:-1].replace(r'\"', '"') if key[0] == '"' else key[1:-1].replace("''", "'")
+            if key[0] == '"':
+                try:
+                    key = json.loads(key)
+                except ValueError:
+                    raise ValueError("Expected a top-level key") from None
+                if not isinstance(key, str):
+                    raise ValueError("Expected a top-level key")
+            else:
+                key = key[1:-1].replace("''", "'")
         else:
             key, value = line.split(":", 1)
             key = key.strip()
@@ -166,7 +174,28 @@ def declares_private(text: str) -> bool:
         r'''["']?private\b''',
         re.IGNORECASE,
     )
-    return any(declaration.search(line) is not None for line in lines[1:end])
+    if any(declaration.search(line) is not None for line in lines[1:end]):
+        return True
+    for line in lines[1:end]:
+        if not line.startswith('"'):
+            continue
+        quoted = re.fullmatch(r'''("(?:\\.|[^"\\])*"|'(?:''|[^'])*')\s*:(.*)''', line)
+        if quoted is None:
+            continue
+        key, value = quoted.groups()
+        try:
+            key = json.loads(key)
+        except ValueError:
+            continue
+        if not isinstance(key, str) or key.casefold() != "visibility":
+            continue
+        try:
+            parsed = _scalar(value.strip())
+        except (ValueError, RecursionError):
+            parsed = value.strip().strip("\"'")
+        if isinstance(parsed, str) and parsed.casefold().startswith("private"):
+            return True
+    return False
 
 
 def parse_frontmatter(text: str) -> tuple[dict, str, str | None]:

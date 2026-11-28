@@ -78,6 +78,30 @@ class ServerCase(unittest.TestCase):
             connection.close()
 
 
+class RestoredVaultTests(unittest.TestCase):
+    def test_main_disables_restored_vault_without_running_beyin(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            vault = make_vault(root)
+            (vault / ".beyin-web-restored").write_text("Restored\n", encoding="utf-8")
+            called = vault / "executed"
+            (vault / "beyin.py").write_text(
+                'from pathlib import Path\nPath(__file__).with_name("executed").write_text("called", encoding="utf-8")\n',
+                encoding="utf-8",
+            )
+            with patch("beyin_web.__main__.config_directory", return_value=root / "config"), \
+                    patch("beyin_web.__main__.find_running", return_value=None), \
+                    patch("beyin_web.__main__.notify"), \
+                    patch("beyin_web.__main__.bind_server", side_effect=OSError("stop before serving")) as bind:
+                self.assertEqual(main(["--vault", str(vault), "--no-token"]), 2)
+            bind.assert_called_once()
+            settings, _, runtime = bind.call_args.args
+            self.assertIs(settings.beyin_enabled, False)
+            self.assertEqual(settings.beyin_disabled_reason, "restored")
+            self.assertFalse(runtime.available)
+            self.assertFalse(called.exists())
+
+
 class ServerTests(ServerCase):
     def test_loopback_binding_and_no_token(self) -> None:
         self.assertEqual(self.server.server_address[0], "127.0.0.1")

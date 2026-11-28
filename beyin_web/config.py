@@ -27,6 +27,7 @@ class Settings:
     display_name: str = ""
     static_dir: Path = field(default_factory=lambda: Path(__file__).parent / "static")
     beyin_enabled: bool = True
+    beyin_disabled_reason: str | None = None
     read_only: bool = False
     language: str = LANGUAGES[0]
     config_dir: Path = field(default_factory=lambda: config_directory())

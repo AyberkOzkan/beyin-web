@@ -132,11 +132,16 @@ def verify_backup(zip_path: Path) -> bool:
     return _verified(zip_path) is True
 
 
-def extracted_dir(zip_path: Path) -> Path:
-    return data_directory() / "backups" / zip_path.stem
+def extracted_dir(backup_id: str) -> Path:
+    if re.fullmatch(r"[0-9a-f]{12}", backup_id) is None:
+        raise ValueError("unsafe_destination")
+    return data_directory() / "backups" / backup_id
 
 
 def extract_backup(zip_path: Path, destination: Path, *, replace_existing: bool = True) -> Path:
+    if (destination.name in {"", ".", ".."}
+            or destination.resolve().parent != destination.parent.resolve()):
+        raise ValueError("unsafe_destination")
     digest = _digest(zip_path)
     destination = destination.absolute()
     partial = destination.with_name(destination.name + ".partial")
@@ -192,6 +197,10 @@ def extract_backup(zip_path: Path, destination: Path, *, replace_existing: bool 
                         output.write(chunk)
             (partial / EXTRACTED_MARKER).write_text(digest, encoding="utf-8")
             if replace_existing:
+                resolved = destination.resolve()
+                backups = (data_directory() / "backups").resolve()
+                if resolved == backups or not resolved.is_relative_to(backups):
+                    raise ValueError("unsafe_destination")
                 remove(destination)
                 os.replace(partial, destination)
             elif os.name == "nt":
@@ -229,7 +238,12 @@ def restore_backup(settings: Settings, backup_id: str) -> Path:
                 continue
             except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError) as error:
                 raise OSError("backup_failed") from error
-            (destination / EXTRACTED_MARKER).unlink()
+            marker = destination / EXTRACTED_MARKER
+            marker.write_text(
+                "Restored by beyin-web from a backup. Beyin is not run in this vault until this file is deleted.\n",
+                encoding="utf-8",
+            )
+            os.replace(marker, destination / ".beyin-web-restored")
             remember_vault(settings.config_dir, destination, None)
             clear_first_run(settings)
             return destination
@@ -246,7 +260,7 @@ def open_backup(settings: Settings, backup_id: str) -> str:
         if not verify_backup(archive):
             raise ValueError("unverified")
         try:
-            destination = extract_backup(archive, extracted_dir(archive))
+            destination = extract_backup(archive, extracted_dir(item.id))
         except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError) as error:
             raise OSError("backup_failed") from error
         port = running.find_running(destination, settings.config_dir, read_only=True)

@@ -263,22 +263,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("\n".join([text["installed"], *shortcuts]) if shortcuts else text["installed_plain"], flush=True)
         return 0
     try:
+        restored = (vault / ".beyin-web-restored").exists()
         settings = load_settings(
             vault.resolve(), directory,
             port=args.port if args.port_explicit else None,
             token_enabled=not args.no_token,
             idle_exit=args.idle_exit,
             open_browser=args.open,
-            beyin_enabled=not args.no_beyin,
+            beyin_enabled=not args.no_beyin and not restored,
             read_only=args.read_only,
             language=args.lang,
             backup_dir=args.backup_dir,
         )
+        if restored:
+            settings = replace(settings, beyin_disabled_reason="restored")
         if args.backup_view is not None:
             from beyin_web.backup import backup_dir, extracted_dir, list_backups
 
             item = next((item for item in list_backups(backup_dir(settings))
-                         if extracted_dir(backup_dir(settings) / item.file).resolve() == settings.vault), None)
+                         if extracted_dir(item.id).resolve() == settings.vault), None)
             settings = replace(settings, backup_view={
                 "label": args.backup_view,
                 "created_at": item.created_at if item is not None else None,

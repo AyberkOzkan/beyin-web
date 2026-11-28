@@ -81,7 +81,20 @@ class _CachedFile:
 
 
 def _hidden_receipts(cache: Mapping[str, _CachedFile]) -> tuple[set[str], dict[str, int]]:
-    paths = receipt_ref_index(cache)
+    paths: dict[str, set[str]] = {}
+    for path in cache:
+        key = _ref_key(path)
+        paths.setdefault(key, set()).add(path)
+        if key.endswith(".md"):
+            paths.setdefault(key[:-3], set()).add(path)
+    names: dict[str, set[str]] = {}
+    for path in cache:
+        name = PurePosixPath(_ref_key(path)).name
+        names.setdefault(name, set()).add(path)
+        if name.endswith(".md"):
+            names.setdefault(name[:-3], set()).add(path)
+    for name, candidates in names.items():
+        paths.setdefault(name, candidates)
     sources: dict[str, set[str]] = {}
     dependents: dict[str, set[str]] = {}
     hidden = {relative for relative, cached in cache.items() if cached.hidden}
@@ -93,8 +106,8 @@ def _hidden_receipts(cache: Mapping[str, _CachedFile]) -> tuple[set[str], dict[s
         if not isinstance(refs, (list, tuple)):
             continue
         for ref in refs:
-            resolved = paths.get(_ref_key(ref)) if isinstance(ref, str) else None
-            if resolved is not None:
+            candidates = paths.get(_ref_key(ref), ()) if isinstance(ref, str) else ()
+            for resolved in candidates:
                 sources.setdefault(relative, set()).add(resolved)
                 dependents.setdefault(resolved, set()).add(relative)
     withheld: set[str] = set()

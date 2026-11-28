@@ -147,12 +147,13 @@ def _excerpt(body: str) -> str:
 
 def _plain_markdown(result: str) -> str:
     result = re.sub(
-        r"!?\[\[([^\]]+)\]\]",
+        r"!?\[\[([^\[\]]+)\]\]",
         lambda match: match[1].split("|", 1)[1] if "|" in match[1] else match[1].split("#", 1)[0],
         result,
     )
-    result = re.sub(r"!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)", r"\1", result)
-    result = re.sub(r"!?\[([^\]]+)\]\[[^\]]*\]", r"\1", result)
+    if "]" in result:
+        result = re.sub(r"!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)", r"\1", result)
+        result = re.sub(r"!?\[([^\]]+)\]\[[^\]]*\]", r"\1", result)
     for marker in ("**", "__", "~~", "*", "_", "`"):
         result = re.sub(
             rf"(?<!\w){re.escape(marker)}(.+?){re.escape(marker)}(?!\w)", r"\1", result,

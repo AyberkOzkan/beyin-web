@@ -63,6 +63,8 @@ class BackupCase(unittest.TestCase):
         destination = restore_backup(settings, info.id)
         self.assertEqual(destination, self.vault.with_name(f"{self.vault.name} (yedekten)"))
         self.assertFalse((destination / EXTRACTED_MARKER).exists())
+        self.assertEqual((destination / ".beyin-web-restored").read_text(encoding="utf-8"),
+                         "Restored by beyin-web from a backup. Beyin is not run in this vault until this file is deleted.\n")
         self.assertFalse(first_run_pending(settings))
         before.update({path: (path.read_bytes(), path.stat().st_mtime_ns)
                        for path in destination.rglob("*") if path.is_file()})
@@ -288,10 +290,49 @@ class BackupCase(unittest.TestCase):
         checksum.write_text(f"{'0' * 64}  {info.file}\n", encoding="utf-8")
         self.assertFalse(verify_backup(archive))
 
-    def test_extract_and_reuse_and_replace(self) -> None:
+    def test_dot_named_backup_preserves_application_data(self) -> None:
+        info = self.create()
+        archive = self.target / "...zip"
+        (self.target / info.file).rename(archive)
+        archive.with_name(archive.name + ".sha256").write_text(
+            f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n", encoding="utf-8",
+        )
+        data = self.root / "application-data"
+        data.mkdir()
+        sentinel = data / "keep.txt"
+        sentinel.write_text("keep", encoding="utf-8")
+        item = next(item for item in list_backups(self.target) if item.file == archive.name)
+        settings = Settings(vault=self.vault, config_dir=self.root / "config", backup_dir=self.target)
+        with patch("beyin_web.backup.data_directory", return_value=data), \
+                patch("beyin_web.backup.running.find_running", return_value=7378), \
+                patch("beyin_web.backup.subprocess.Popen") as spawn:
+            open_backup(settings, item.id)
+            destination = extracted_dir(item.id)
+        spawn.assert_not_called()
+        self.assertEqual(sentinel.read_text(encoding="utf-8"), "keep")
+        self.assertEqual(destination, data / "backups" / item.id)
+        self.assertRegex(item.id, r"^[0-9a-f]{12}$")
+        self.assertTrue((destination / EXTRACTED_MARKER).is_file())
+        with zipfile.ZipFile(archive) as output:
+            note = next(name for name in output.namelist() if name.endswith(".md"))
+            self.assertEqual((destination / note).read_bytes(), output.read(note))
+
+    def test_extract_rejects_unsafe_destinations(self) -> None:
         info = self.create()
         archive = self.target / info.file
-        destination = self.root / "extracted"
+        with patch("beyin_web.backup.data_directory", return_value=self.root):
+            for destination in (self.root / "x" / "..", self.root / "outside", self.target):
+                with self.subTest(destination=destination), self.assertRaisesRegex(ValueError, "^unsafe_destination$"):
+                    extract_backup(archive, destination)
+        for backup_id in ("..", "", "A" * 12, "a" * 11, "a" * 13, "a" * 12 + "/x"):
+            with self.subTest(backup_id=backup_id), self.assertRaises(ValueError):
+                extracted_dir(backup_id)
+
+    def test_extract_and_reuse_and_replace(self) -> None:
+        self.enterContext(patch("beyin_web.backup.data_directory", return_value=self.root))
+        info = self.create()
+        archive = self.target / info.file
+        destination = self.root / "backups" / "extracted"
         self.assertEqual(extract_backup(archive, destination), destination)
         marker = destination / EXTRACTED_MARKER
         self.assertEqual(marker.read_text(encoding="utf-8"), hashlib.sha256(archive.read_bytes()).hexdigest())
@@ -310,19 +351,20 @@ class BackupCase(unittest.TestCase):
         self.assertEqual(marker.read_text(encoding="utf-8"), hashlib.sha256(archive.read_bytes()).hexdigest())
 
     def test_extract_cleans_partial_and_normalises_separators(self) -> None:
+        self.enterContext(patch("beyin_web.backup.data_directory", return_value=self.root))
         archive = self.root / "example.zip"
         with zipfile.ZipFile(archive, "w") as output:
             output.writestr("notes/", "")
             output.writestr("notes\\example.md", "# Example\n")
-        destination = self.root / "extracted"
-        partial = self.root / "extracted.partial"
-        partial.mkdir()
+        destination = self.root / "backups" / "extracted"
+        partial = self.root / "backups" / "extracted.partial"
+        partial.mkdir(parents=True)
         (partial / "stale.txt").write_text("stale", encoding="utf-8")
         extract_backup(archive, destination)
         self.assertFalse(partial.exists())
         self.assertFalse((destination / "stale.txt").exists())
         self.assertEqual((destination / "notes" / "example.md").read_text(encoding="utf-8"), "# Example\n")
-        partial.mkdir()
+        partial.mkdir(parents=True)
         (partial / "stale.txt").write_text("stale", encoding="utf-8")
         extract_backup(archive, destination)
         self.assertFalse(partial.exists())
@@ -337,7 +379,7 @@ class BackupCase(unittest.TestCase):
                 with zipfile.ZipFile(archive, "w") as output:
                     output.writestr("safe.md", "must not be extracted")
                     output.writestr(name, "target")
-                destination = self.root / "extracted"
+                destination = self.root / "backups" / "extracted"
                 with self.assertRaisesRegex(ValueError, "^unsafe_entry$"):
                     extract_backup(archive, destination)
                 self.assertFalse(destination.exists())
@@ -349,7 +391,7 @@ class BackupCase(unittest.TestCase):
             for index in range(50_001):
                 output.writestr(str(index), b"")
         with self.assertRaisesRegex(ValueError, "^too_large$"):
-            extract_backup(archive, self.root / "extracted")
+            extract_backup(archive, self.root / "backups" / "extracted")
 
     def test_extract_rejects_declared_size_over_two_gib(self) -> None:
         archive = self.root / "large.zip"
@@ -359,7 +401,7 @@ class BackupCase(unittest.TestCase):
         entry.file_size = 2 * 1024 * 1024 * 1024 + 1
         with patch.object(zipfile.ZipFile, "infolist", return_value=[entry]), \
                 self.assertRaisesRegex(ValueError, "^too_large$"):
-            extract_backup(archive, self.root / "extracted")
+            extract_backup(archive, self.root / "backups" / "extracted")
 
     def test_backup_view_requires_directory_and_forces_safe_flags(self) -> None:
         for language in ("tr", "en"):
@@ -398,7 +440,8 @@ class BackupCase(unittest.TestCase):
         spawn.assert_not_called()
         archive = self.target / info.file
         checksum.write_text(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {info.file}\n", encoding="utf-8")
-        with patch("beyin_web.backup.extracted_dir", return_value=self.root / "extracted"), \
+        with patch("beyin_web.backup.data_directory", return_value=self.root), \
+                patch("beyin_web.backup.extracted_dir", return_value=self.root / "backups" / "extracted"), \
                 patch("beyin_web.backup.running.find_running", return_value=None), \
                 patch("beyin_web.backup.subprocess.Popen"), \
                 patch("beyin_web.backup.time.monotonic", side_effect=[0, 16]), \
@@ -409,7 +452,8 @@ class BackupCase(unittest.TestCase):
         info = self.create()
         settings = Settings(vault=self.vault, config_dir=self.root / "config", backup_dir=self.target,
                             token="a+b&c")
-        with patch("beyin_web.backup.extracted_dir", return_value=self.root / "extracted"), \
+        with patch("beyin_web.backup.data_directory", return_value=self.root), \
+                patch("beyin_web.backup.extracted_dir", return_value=self.root / "backups" / "extracted"), \
                 patch("beyin_web.backup.running.find_running", return_value=7378), \
                 patch("beyin_web.backup.subprocess.Popen") as spawn:
             address = open_backup(settings, info.id)
@@ -486,7 +530,7 @@ class BackupCase(unittest.TestCase):
                         self.assertEqual(popen.call_count, 1)
                         expected_data = (data / "Library" / "Application Support" / "beyin-web"
                                          if sys.platform == "darwin" else data / "beyin-web")
-                        self.assertEqual(extracted_dir(self.target / info.file).parent, expected_data / "backups")
+                        self.assertEqual(extracted_dir(info.id).parent, expected_data / "backups")
                 finally:
                     try:
                         if base:

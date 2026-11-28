@@ -12,6 +12,9 @@ function entry(label, value) {
 }
 
 function summary(data) {
+  if (data.health_summary?.disabled_reason === "restored") {
+    return el("p", { class: "health-plain" }, t("health.beyinRestored"));
+  }
   if (!data.beyin_available) return el("p", { class: "health-plain" }, t("health.plain"));
   const health = data.health_summary;
   if (!health || !Object.values(health).some(value => value !== null)) {

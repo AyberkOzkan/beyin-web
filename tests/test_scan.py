@@ -9,17 +9,19 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unicodedata
 import unittest
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-from beyin_web.vault.records import make_rid
-from beyin_web.vault.scan import MarkdownSource
+from beyin_web.vault.records import Record, _excerpt, make_rid
+from beyin_web.vault.scan import MarkdownSource, _CachedFile, _hidden_receipts
 from tests.support import has_outside_link, make_vault
 
 
@@ -35,6 +37,35 @@ class ScanTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
         return path
+
+    def test_case_colliding_hidden_source_withholds_receipt(self) -> None:
+        template = Record(
+            rid="collision", path="notes/A.md", kind="note", title="Visible", project=None,
+            visibility="internal", mtime=datetime(2026, 11, 28, tzinfo=timezone.utc),
+            meta={}, body="Visible", excerpt="Visible", role=None,
+        )
+        receipt = replace(template, path="receipts/collision.md", kind="receipt", meta={"refs": ["notes/a.md"]})
+        visible = replace(template, path="notes/A.md", kind="note")
+        cache = {
+            "notes/A.md": _CachedFile(("visible", 1, 1), visible, False, ()),
+            "notes/a.md": _CachedFile(("hidden", 1, 1), None, True, ()),
+            receipt.path: _CachedFile(("receipt", 1, 1), receipt, False, ()),
+        }
+        for ref in ("notes/a.md", "notes/a", "a.md", "a"):
+            with self.subTest(ref=ref):
+                cache[receipt.path] = replace(cache[receipt.path], record=replace(receipt, meta={"refs": [ref]}))
+                hidden, withheld = _hidden_receipts(cache)
+                self.assertEqual(hidden, {"notes/a.md"})
+                self.assertEqual(withheld, {receipt.path: 1})
+
+    def test_unclosed_wikilinks_excerpt_is_fast(self) -> None:
+        body = "[" * 200_000
+        started = time.perf_counter()
+        excerpt = _excerpt(body)
+        elapsed = time.perf_counter() - started
+        self.assertLess(elapsed, 2.0)
+        self.assertEqual(excerpt, "[" * 239 + "…")
+        self.assertEqual(_excerpt("[[a|b]] and [[x#y]]"), "b and x")
 
     def test_supersedes_is_derived_from_visible_snapshot_and_refreshed(self) -> None:
         self.write("p28/old.md", "---\nid: p28-old\n---\n# Old\n")

@@ -34,6 +34,31 @@ class FrontmatterTests(unittest.TestCase):
         self.assertTrue(body.startswith("# Atlas\n"))
         self.assertIsNone(warning)
 
+    def test_escaped_visibility_keys_are_private(self) -> None:
+        from beyin_web.vault.scan import MarkdownSource
+
+        before = MarkdownSource(self.vault).snapshot()
+        for index, declaration in enumerate((r'"\u0076isibility": private', r'"visibilit\u0079": "private"')):
+            text = f"---\n{declaration}\n---\nHidden\n"
+            self.assertEqual(parse_frontmatter(text)[0]["visibility"], "private")
+            self.assertTrue(declares_private(text))
+            (self.vault / "notes" / f"escaped-{index}.md").write_text(text, encoding="utf-8")
+        internal = self.vault / "notes" / "internal-quoted.md"
+        internal.write_text('---\n"visibility": internal\n---\nVisible\n', encoding="utf-8")
+        snapshot = MarkdownSource(self.vault).snapshot()
+        self.assertEqual(snapshot.hidden_private, before.hidden_private + 2)
+        paths = {record.path for record in snapshot.records.values()}
+        self.assertIn("notes/internal-quoted.md", paths)
+        self.assertNotIn("notes/escaped-0.md", paths)
+        self.assertNotIn("notes/escaped-1.md", paths)
+        self.assertFalse(declares_private(internal.read_text(encoding="utf-8")))
+
+    def test_escaped_private_key_fallback_with_malformed_value(self) -> None:
+        self.assertTrue(declares_private('---\n"\\u0076isibility": "private\n---\nHidden\n'))
+        self.assertFalse(declares_private('---\n"\\uZZZZisibility": private\n---\nVisible\n'))
+        with self.assertRaisesRegex(ValueError, "^Expected a top-level key$"):
+            _yaml('"\\uZZZZisibility": private')
+
     def test_yaml_crlf_fixture(self) -> None:
         with (self.vault / "notes" / "Çınar Projesi.md").open(encoding="utf-8", newline="") as stream:
             meta, body, warning = parse_frontmatter(stream.read())

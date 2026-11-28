@@ -546,6 +546,7 @@
   "health.beyin": "Beyin",
   "health.files": "Hafıza dosyaları",
   "health.interface": "Arayüz",
+  "health.beyinRestored": "Bu vault yedekten geri yüklendi; güvenlik için Beyin çağrılmıyor. Yedeği sen aldıysan vault'taki `.beyin-web-restored` dosyasını silip beyin-web'i yeniden başlat.",
   "health.plain": "Yalın kip: Beyin kurulu değil. Vault dosyaları salt okunur olarak gösteriliyor.",
   "health.unavailable": "Beyin’e ulaşılamadı. Vault dosyalarını görüntülemeye devam edebilirsiniz.",
   "health.unknown": "Bilinmiyor",

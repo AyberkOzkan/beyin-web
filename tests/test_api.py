@@ -727,6 +727,31 @@ class APITests(unittest.TestCase):
                 self.assertNotIn("GIZLI-SIZINTI-ISARETI", json.dumps(payload))
                 self.assertNotIn("fake-1", json.dumps(payload))
 
+    def test_beyin_search_withholds_receipt_text_from_hidden_source(self) -> None:
+        relative = "receipts/withheld-search.md"
+        (self.vault / relative).write_text(
+            '---\nkind: receipt\nrefs: ["notes/gizli.md"]\n---\nReceipt summary\n', encoding="utf-8",
+        )
+        with patch.dict(os.environ, {"FAKE_BEYIN_SOURCE": relative, "FAKE_BEYIN_TEXT": "GIZLI-OZET"}):
+            payload = self.payload("/search?q=Atlas&mode=beyin")
+        self.assertNotIn("GIZLI-OZET", json.dumps(payload))
+        self.assertEqual(len(payload["results"]), 1)
+        self.assertEqual(payload["results"][0]["text"], "")
+        self.assertEqual(payload["results"][0]["withheld_private"], 1)
+
+    def test_restored_vault_reports_disabled_reason(self) -> None:
+        from beyin_web.runtime.beyin_cli import BeyinRuntime
+
+        with patch.object(self.server, "settings", replace(
+                self.server.settings, beyin_enabled=False, beyin_disabled_reason="restored")), \
+                patch.object(self.server, "runtime", BeyinRuntime(self.vault, enabled=False)):
+            pulse = self.payload("/pulse")
+            health = self.payload("/health")
+        self.assertFalse(pulse["beyin"]["available"])
+        self.assertEqual(pulse["beyin"]["disabled_reason"], "restored")
+        self.assertFalse(health["beyin_available"])
+        self.assertEqual(health["health_summary"]["disabled_reason"], "restored")
+
     def test_beyin_search_rejects_malformed_records(self) -> None:
         for report in ({"records": None}, {"records": [{"source": "notes/atlas.md", "text": {"unexpected": "value"}}]}):
             with self.subTest(report=report), patch.object(self.server.runtime, "context", return_value=report):

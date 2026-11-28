@@ -194,6 +194,8 @@ class API:
                 self._last_beyin_stamp: str | None = stamp
             doctor = self.server.runtime.doctor() if available else None
             health = health_summary(doctor)
+            if self.server.settings.beyin_disabled_reason is not None:
+                health["disabled_reason"] = self.server.settings.beyin_disabled_reason
             if doctor is not None and not health["installed_version"]:
                 # Beyin answered but has not checked for updates yet (a fresh install): its own stamp says the version.
                 health["installed_version"] = self.server.runtime.stamped_version()
@@ -209,6 +211,8 @@ class API:
                         "read_only": self.server.settings.read_only,
                         "beyin": {"available": available, "stamp": stamp, "version": health["installed_version"],
                                   "up_to_date": health["up_to_date"]}}
+                if self.server.settings.beyin_disabled_reason is not None:
+                    data["beyin"]["disabled_reason"] = self.server.settings.beyin_disabled_reason
             else:
                 companion_dir = health.get("companion_dir")
                 if companion_dir is None or sensitive_path(companion_dir + "/x.md"):
@@ -459,10 +463,14 @@ class API:
                 if record is None:
                     omitted += 1
                 elif kind is None or kind in {record.kind, classify(record)}:
-                    text = item.get("text", "")
+                    withheld = record.meta.get("withheld_private", 0)
+                    text = "" if withheld else item.get("text", "")
                     if not isinstance(text, str):
                         raise APIError(503, "runtime_unavailable")
-                    results.append({**record_summary(record, snapshot), "text": text})
+                    result = {**record_summary(record, snapshot), "text": text}
+                    if withheld:
+                        result["withheld_private"] = withheld
+                    results.append(result)
             return {"results": results[:limit], "abstained": context.get("abstained", False),
                     "stale_count": context.get("stale_count", 0), "omitted": omitted}
         if path == "memory":

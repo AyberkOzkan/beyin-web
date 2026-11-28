@@ -55,6 +55,14 @@ class LauncherTests(unittest.TestCase):
     def test_windows_version_outside_repository(self) -> None:
         self.assert_version(ROOT / "scripts" / "beyin-web.cmd")
 
+    def test_windows_disables_current_directory_executable_lookup(self) -> None:
+        content = (ROOT / "scripts" / "beyin-web.cmd").read_text(encoding="utf-8")
+        setting = 'set "NoDefaultCurrentDirectoryInExePath=1"'
+        self.assertIn(setting, content)
+        self.assertLess(content.index("setlocal"), content.index(setting))
+        self.assertLess(content.index(setting), content.index("    py "))
+        self.assertEqual(content.splitlines()[4], setting)
+
     @unittest.skipUnless(os.name == "nt", "Windows cmd launcher requires Windows")
     def test_windows_skips_py_default_3_10_and_selects_3_11(self) -> None:
         bin_dir = self.tmp / "fake interpreters"

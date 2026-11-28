@@ -546,6 +546,7 @@
   "health.beyin": "Beyin",
   "health.files": "Memory files",
   "health.interface": "Interface",
+  "health.beyinRestored": "This vault was restored from a backup; Beyin is disabled for security. If you made the backup, delete `.beyin-web-restored` in the vault and restart beyin-web.",
   "health.plain": "Plain mode: Beyin is not installed. The vault files are shown read-only.",
   "health.unavailable": "Beyin could not be reached. You can keep browsing the vault files.",
   "health.unknown": "Unknown",

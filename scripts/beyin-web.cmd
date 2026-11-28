@@ -2,6 +2,7 @@
 rem SPDX-License-Identifier: MIT
 rem Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 setlocal EnableExtensions DisableDelayedExpansion
+set "NoDefaultCurrentDirectoryInExePath=1"
 if defined PYTHONPATH (
     set "PYTHONPATH=%~dp0..;%PYTHONPATH%"
 ) else (
