@@ -12,6 +12,53 @@
 .vault-status { position: relative; padding: 16px; margin-top: 24px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); font-size: 13px; }
 .vault-status p { margin-bottom: 4px; }
 .vault-name { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.vault-name strong { min-width: 0; overflow-wrap: anywhere; }
+.vault-mark { display: inline-flex; flex: none; }
+.vault-scan { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
+.vault-scan small { white-space: nowrap; }
+.vault-trigger { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; padding: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; }
+.vault-trigger-arrow { display: inline-flex; margin-left: auto; flex: none; transform: rotate(-90deg); }
+.vault-trigger-arrow svg { width: 14px; height: 14px; }
+.vault-popover { position: fixed; inset: auto; left: calc(var(--sidebar-width) + 12px); bottom: 16px; width: 420px; max-width: calc(100vw - var(--sidebar-width) - 24px); max-height: calc(100vh - 32px); box-sizing: border-box; overflow: auto; margin: 0; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); color: var(--ink); font-size: 13px; }
+.vault-switch { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); display: grid; gap: 2px; }
+.vault-switch-row { min-width: 0; }
+.vault-switch button, .vault-backup-button { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font-size: 13px; line-height: 20px; }
+.vault-switch button { height: 28px; box-sizing: border-box; }
+.vault-switch button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-switch button[aria-current] { background: var(--backup-banner); color: var(--ink); font-weight: 600; }
+.vault-switch button:not(:disabled):hover, .vault-backup-button:not(:disabled):hover { background: var(--line); }
+.vault-switch svg, .vault-backup-button svg, .vault-mark svg { width: 16px; height: 16px; flex: none; }
+.vault-switch-error, .vault-backup-result { display: block; margin-top: 4px; }
+.vault-switch-error, .vault-backup-result[role="alert"], #vault-pulse-error { color: var(--ink); }
+.vault-backup-actions { margin-top: 10px; }
+.vault-backup-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; white-space: nowrap; }
+.vault-backup-toolbar .vault-backup-button { width: auto; flex: none; }
+.vault-backup-age { font-size: 11px; }
+.vault-all-backups { margin-top: 6px; }
+.vault-all-backups summary { cursor: pointer; text-decoration: underline; }
+.vault-switch-remaining { margin-top: 4px; padding-top: 0; border-top: 0; }
+.vault-switch-error[hidden], .vault-backup-result[hidden], .vault-view-date[hidden], .vault-all-backups[hidden] { display: none; }
+.backup-banner { display: flex; align-items: center; gap: 12px; padding: 10px 32px; background: var(--backup-banner); border-bottom: 1px solid var(--backup-line); color: var(--ink); font-size: 14px; box-sizing: border-box; height: 44px; max-height: 44px; flex: 0 0 44px; white-space: nowrap; }
+.backup-banner[hidden] { display: none; }
+.backup-banner svg { width: 16px; height: 16px; flex: none; }
+.backup-banner strong { font: 600 17px/20px var(--font-heading); }
+.backup-badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; background: var(--backup-badge); font-size: 12px; font-weight: 600; line-height: 16px; flex: none; }
+.backup-banner-copy { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.backup-banner-home { display: inline-flex; align-items: center; gap: 6px; flex: none; border: 0; padding: 0; background: transparent; color: var(--ink); font-size: inherit; line-height: 20px; }
+.shell.backup-view .content { background: var(--backup-paper); }
+/* Leave room for the viewing strip while keeping all Home summaries in normal flow. */
+.shell.backup-view .content:has(.home-page) { padding-block: 12px; }
+.shell.backup-view .home-page { --gap: 12px; --card-padding: 12px 16px; gap: 12px; }
+.shell.backup-view .home-middle { gap: 12px; }
+.shell.backup-view .home-page .card { padding: var(--card-padding); }
+.shell.backup-view .home-page .page-heading { margin-bottom: 10px; }
+.shell.backup-view .home-page .illustration { max-height: 72px; object-fit: contain; }
+.shell.backup-view .home-row { padding-block: 4px; line-height: 1.35; }
+.shell.backup-view .home-page :is(h2, h3) { margin-block: 0 6px; }
+.shell.backup-view #home-week svg { max-height: 80px; }
+@media (max-width: 1279px) {
+  .backup-banner-full, .backup-banner > svg { display: none; }
+}
 .workspace { position: relative; min-width: 0; display: flex; flex-direction: column; min-height: 100vh; }
 .workspace > .content { flex: 1 0 auto; }
 /* Doodles in the margins: drawn over the bare paper only, never in the way of a click. */

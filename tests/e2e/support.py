@@ -125,6 +125,8 @@ class PageTestCase(BrowserTestCase):
     beyin: bool = True
     display_name: str = ""
     read_only: bool = False
+    backup_view: dict[str, str] | None = None
+    backup_dir: Path | None = None
     language: str = "tr"
     vault: Path
     messages: dict[str, Any]
@@ -145,7 +147,8 @@ class PageTestCase(BrowserTestCase):
         from scripts.update_golden import NOW, TZ
         self.stop_page_server()
         self.settings = Settings(vault=self.vault, port=0, token_enabled=False, display_name=self.display_name,
-                                 read_only=self.read_only, language=self.language)
+                                 read_only=self.read_only, language=self.language,
+                                 backup_view=self.backup_view, backup_dir=self.backup_dir)
         self.source = MarkdownSource(self.vault, min_interval=0)
         self.runtime = BeyinRuntime(self.vault, script=FIXTURES / "fake_beyin.py", enabled=self.beyin)
         server = create_server(self.settings, self.source, self.runtime)

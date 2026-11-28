@@ -22,8 +22,12 @@ import * as memory from "./pages/memory.js";
 import * as reports from "./pages/reports.js";
 import * as goals from "./pages/goals.js";
 import { quickJump } from "./components/quick-jump.js";
+import { vaultSwitcher } from "./components/vault-switcher.js";
 
 let jump;
+let vaultCard;
+let backupView;
+let backupBanner;
 const navigation = [
   ["home", "#/", "house"], ["projects", "#/projeler", "folder-kanban"], ["goals", "#/hedefler", "target"],
   ["knowledge", "#/bilgi", "book-open"], ["journal", "#/gunlukler", "calendar-days"],
@@ -112,6 +116,24 @@ function showStopped() {
 
 let lastBeyinStamp;
 
+function updateBackupTitle() {
+  const prefix = t("backup.titlePrefix");
+  if (backupView && !document.title.startsWith(prefix)) document.title = prefix + document.title;
+  else if (!backupView && document.title.startsWith(prefix)) document.title = document.title.slice(prefix.length);
+}
+
+function updateBackupView(view) {
+  backupView = view;
+  const banner = document.getElementById("backup-banner");
+  banner.hidden = !view;
+  document.getElementById("shell").classList.toggle("backup-view", Boolean(view));
+  if (view) {
+    backupBanner.label.textContent = view.label;
+    backupBanner.full.textContent = t("backup.banner.full", { date: formatDate(view.created_at) });
+  }
+  updateBackupTitle();
+}
+
 function updatePulse(data) {
   const stamp = data.beyin.stamp;
   const changed = Boolean(lastBeyinStamp && stamp && lastBeyinStamp !== stamp);
@@ -135,11 +157,9 @@ function updatePulse(data) {
   indicator.setAttribute("aria-label", t(status.key));
   indicator.replaceChildren(statusDot(status.tone, t(status.key)), t("shell.local"));
   document.getElementById("brand-version").textContent = data.beyin.version ? t("shell.version", { version: data.beyin.version }) : t("shell.plainMode");
-  document.getElementById("vault-status").replaceChildren(
-    el("p", { class: "vault-name" }, statusDot("active", t("shell.local")), el("strong", {}, data.vault_name)),
-    el("p", { id: "vault-records", "data-count": data.records }, t("shell.recordCount", { count: data.records })),
-    el("p", { class: "muted" }, t("shell.lastScan", { time: formatTime(data.scanned_at) })),
-    el("small", {}, formatDate(data.scanned_at)));
+  vaultCard.update(data);
+  document.getElementById("vault-pulse-error").hidden = true;
+  updateBackupView(data.backup_view);
   if (changed) document.dispatchEvent(new CustomEvent("beyin:changed", { detail: data }));
   return changed;
 }
@@ -190,7 +210,19 @@ function buildShell(pulse) {
         statusDot("active", t("shell.local")), t("shell.local")),
     el("button", { type: "button", class: "icon-button settings-button", "aria-haspopup": "dialog", "aria-label": t("shell.settings"),
       title: t("shell.settings"), onclick: settings.open }, icon("settings"))));
-  document.getElementById("vault-status").replaceChildren(skeleton(2));
+  vaultCard = vaultSwitcher({});
+  document.getElementById("vault-status").replaceChildren(vaultCard.root,
+    el("small", { id: "vault-pulse-error", role: "alert", hidden: true }, t("shell.pulseError")));
+  backupBanner = { label: el("strong", {}), full: el("span", { class: "backup-banner-full" }) };
+  document.getElementById("backup-banner").replaceChildren(
+    icon("eye-off"),
+    el("span", { class: "backup-badge" }, icon("lock"), t("backup.banner.badge")),
+    el("span", { class: "backup-banner-copy" }, backupBanner.label, backupBanner.full),
+    el("button", { type: "button", class: "backup-banner-home", onclick: () => {
+      if (backupView) location.href = backupView.home;
+    } }, icon("arrow-left"), t("backup.banner.home")));
+  // Routes set their own title, so retain the viewing prefix after every navigation.
+  new MutationObserver(updateBackupTitle).observe(document.querySelector("title"), { childList: true, subtree: true, characterData: true });
   document.addEventListener("keydown", event => {
     if (event.key === "Escape") { drawer.close(); settings.close(); jump.close(); return; }
     const target = event.target;
@@ -221,7 +253,7 @@ function buildShell(pulse) {
   updatePulse(pulse);
   route();
   stopPulse = startPulse({ onPulse: updatePulse, onError: error => {
-    if (error.code !== "unauthorized") document.getElementById("vault-status").replaceChildren(errorState(t("shell.pulseError")));
+    if (error.code !== "unauthorized") document.getElementById("vault-pulse-error").hidden = false;
   } });
 }
 
