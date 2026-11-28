@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 import { post } from "../api.js";
 import { el, icon } from "../dom.js";
 import { t, LANGUAGES, storeLanguage } from "../i18n.js";

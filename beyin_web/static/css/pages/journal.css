@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 Ayberk Özkan, beyin-web (original author) */
 /* Styles of the journal page and of the components introduced with it. */
 .journal-page { overflow-wrap: anywhere; }
 .journal-notice { display: flex; align-items: flex-start; gap: 12px; }

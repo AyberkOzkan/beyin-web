@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 const files = ["d3-dispatch", "d3-quadtree", "d3-timer", "d3-force"];
 let loading;
 

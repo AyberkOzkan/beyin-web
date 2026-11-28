@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 """Keyboard navigation and failure isolation for quick jump."""
 
 from typing import Any

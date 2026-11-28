@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 """Install the interface for one user: a copy of the package, the vault in the settings, and a shortcut to click.
 
 Nothing is written into the vault. A vault is often shared between machines, and a shortcut holds this

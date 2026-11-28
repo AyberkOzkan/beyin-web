@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 Ayberk Özkan, beyin-web (original author) */
 .home-page { display: grid; gap: var(--gap); overflow-wrap: anywhere; }
 .home-welcome { padding: 4px 8px 8px; min-height: 116px; }
 .home-welcome-main { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 104px; }

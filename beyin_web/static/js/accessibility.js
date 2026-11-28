@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 export function navigationIndex(key, current, count) {
   if (!count) return -1;
   if (key === "Home") return 0;

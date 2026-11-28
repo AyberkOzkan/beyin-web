@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 Ayberk Özkan, beyin-web (original author) */
 /* Styles of the graph page and of the components introduced with it. */
 /* The canvas owns a fixed drawing surface; the details panel can grow independently. */
 .graph-page { min-width: 0; }

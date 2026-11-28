@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 // Where the margin doodles go. Pure: zones in, places out, so the rule can be tested without a page.
 
 export function seeded(text) {

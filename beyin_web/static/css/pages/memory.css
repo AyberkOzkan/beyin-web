@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 Ayberk Özkan, beyin-web (original author) */
 /* Styles of the memory page and of the components introduced with it. */
 .memory-page { max-width: 1120px; margin: 0 auto; overflow-wrap: anywhere; }
 .memory-tabs { margin-bottom: 24px; flex-wrap: wrap; }

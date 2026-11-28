@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 export const searchKinds = ["note", "knowledge", "task", "receipt", "memory"];
 
 export function readSearchState(source = {}) {

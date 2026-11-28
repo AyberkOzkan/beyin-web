@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 """Open pages of the app in headless Edge and save screenshots for design review.
 
     py -3 scripts/screenshot.py [--out design/screenshots] [--vault PATH] [--lang en] [--full] [--wait 2.5] [HASH ...]

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 const cache = new Map();
 
 // A request sent this long after the last mouse, touch or key event is the page refreshing itself (the

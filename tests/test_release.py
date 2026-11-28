@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 from __future__ import annotations
 
 import ast
@@ -52,7 +54,7 @@ class ReleaseArchiveTests(unittest.TestCase):
             entries = handle.infolist()
         names = [entry.filename for entry in entries]
         self.assertEqual(names, sorted(names))
-        self.assertEqual({name.split("/")[0] for name in names}, {"beyin_web", "LICENSE", "README.md", "CHANGELOG.md"})
+        self.assertEqual({name.split("/")[0] for name in names}, {"beyin_web", "LICENSE", "NOTICE", "README.md", "CHANGELOG.md"})
         for expected in ("beyin_web/__main__.py", "beyin_web/static/index.html", "beyin_web/assets/app-icon.ico",
                          "beyin_web/assets/app-icon.png"):
             self.assertIn(expected, names)

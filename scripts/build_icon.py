@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 """Draw the shortcut icon and turn it into the files a desktop asks for.
 
     py -3 scripts/build_icon.py [--out beyin_web/assets]

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 """Beyin's sensitive-folder rule (beyin_v3.py, SENSITIVE_WORDS): a note inside a folder whose name
 carries a kasa-class word never enters Beyin's index or context, so it is not shown here either."""
 from __future__ import annotations

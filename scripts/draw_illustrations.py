@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 """Draw the pencil-style illustrations of the interface.
 
     py -3 scripts/draw_illustrations.py [--out beyin_web/static/img]

@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 Ayberk Özkan, beyin-web (original author) */
 /* Styles of the knowledge page and of the components introduced with it. */
 .knowledge-columns, .record-columns { align-items: start; }
 .record-columns { display: grid; grid-template-columns: minmax(0, 1fr) var(--context-width); gap: var(--gap); }

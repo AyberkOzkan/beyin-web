@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 import { drawingSources } from "./index.js";
 import { placeDoodles } from "./doodles-model.js";
 

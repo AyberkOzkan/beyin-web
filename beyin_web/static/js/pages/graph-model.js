@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 export { screenToWorld, worldToScreen, truncateTitle } from "../components/graph-core.js";
 import { searchFold } from "../fold.js";
 

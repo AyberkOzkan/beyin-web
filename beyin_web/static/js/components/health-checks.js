@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 export function checkRows(health, translate = key => key) {
   const rows = [];
   const add = (label, value, extra = {}) => rows.push({ label: `health.checks.${label}`, value, ...extra });

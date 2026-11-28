@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 Ayberk Özkan, beyin-web (original author) */
 /* Styles of the search page and of the components introduced with it. */
 .search-page { max-width: 1120px; margin: 0 auto; }
 .search-page header h1 { margin-bottom: 4px; }

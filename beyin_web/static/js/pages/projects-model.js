@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 import markdownit from "../../vendor/markdown-it.esm.min.js";
 import { searchFold } from "../fold.js";
 

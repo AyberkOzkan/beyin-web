@@ -1,4 +1,6 @@
 @echo off
+rem SPDX-License-Identifier: MIT
+rem Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 setlocal EnableExtensions DisableDelayedExpansion
 if defined PYTHONPATH (
     set "PYTHONPATH=%~dp0..;%PYTHONPATH%"

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 import { t, currentLocale } from "../i18n.js";
 
 function calendarDate(value) {

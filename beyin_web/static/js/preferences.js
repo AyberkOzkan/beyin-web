@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 const CURSOR_KEY = "beyin-web.cursor";
 export const CURSORS = ["ink", "system"];
 

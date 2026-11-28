@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 import { el, icon } from "../dom.js";
 import { t, messageList } from "../i18n.js";
 import { calendarGrid, dayLabel, monthLabel, shiftMonth, toneBucket } from "../pages/journal-model.js";

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 export function greetingKey(period, displayName = "") {
   const selected = ["morning", "day", "evening"].includes(period) ? period : "day";
   return `home.greeting.${selected}${displayName.trim() ? "Named" : ""}`;

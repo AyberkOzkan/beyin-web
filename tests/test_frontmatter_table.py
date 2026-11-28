@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 """Table-driven tests for parse_frontmatter, written from the contract alone.
 
 The first twenty cases were drafted by a local model without sight of the

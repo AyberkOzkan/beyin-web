@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 export const LANGUAGES = ["tr", "en"];
 const STORAGE_KEY = "beyin-web.language";
 let messages = {};

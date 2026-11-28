@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 import { receiptText } from "./receipt-text.js";
 import { el, icon } from "../dom.js";
 import { t } from "../i18n.js";

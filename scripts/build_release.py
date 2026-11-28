@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 """Build the release archive that Beyin's `web kur` downloads, and pin its digest in the launcher.
 
     python3 scripts/build_release.py [--out dist] [--no-pin]
@@ -24,7 +26,7 @@ sys.path.insert(0, str(ROOT))
 from beyin_web import __version__  # noqa: E402
 
 LAUNCHER = ROOT / "upstream" / "beyin_v3_web.py"
-TOP_LEVEL = ("LICENSE", "README.md", "CHANGELOG.md")
+TOP_LEVEL = ("LICENSE", "NOTICE", "README.md", "CHANGELOG.md")
 DATE = (1980, 1, 1, 0, 0, 0)
 
 

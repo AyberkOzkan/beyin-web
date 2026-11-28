@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 const colors = Object.freeze({
   note: "--sage", untrusted: "--sage", fact: "--blue", knowledge: "--blue",
   task: "--amber", memory: "--sage-deep", receipt: "--ink-soft",

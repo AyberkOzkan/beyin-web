@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 # Gate: runs every check of the project in one working tree and prints only what failed.
 # Run it before a commit. A code agent's sandbox usually cannot start Edge, so run it outside one:
 # only there do the browser tests run.

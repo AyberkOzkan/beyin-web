@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 import test from "node:test";
 import assert from "node:assert/strict";
 import { isUntrusted } from "../../beyin_web/static/js/components/reader.js";
