@@ -2,6 +2,8 @@
 
 ## Yayımlanmamış
 
+- Kaynak dosyalara SPDX lisans ve telif başlıkları, depoya köken notu (`NOTICE`) eklendi.
+
 - İlk kurulumda bulunan yedekleri görüntüleme veya mevcut dosyalara dokunmadan yeni bir vault olarak geri yükleme penceresi eklendi.
 
 - Sağlık penceresine Beyin'in olay, gizlilik, görev, model çağrısı, gözden geçirme, bilgi tazeliği ve git yedeği denetimleri eklendi.

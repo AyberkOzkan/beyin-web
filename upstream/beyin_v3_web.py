@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 """Beyin'in istege bagli web arayuzu (beyin-web) icin ince baslatici.
 
     python3 beyin.py web kur [--paket ZIP] [--kisayol-yok] [--dil tr|en]
@@ -35,7 +37,7 @@ STATE_FILE = 'web.json'
 MAX_BYTES = 20 * 1024 * 1024
 MIN_PYTHON = (3, 11)
 # What a release holds: the package and the files that say what it is. Anything else is refused.
-TOP_LEVEL = {'LICENSE', 'README.md', 'CHANGELOG.md'}
+TOP_LEVEL = {'LICENSE', 'NOTICE', 'README.md', 'CHANGELOG.md'}
 DESCRIPTION = {'tr': "Beyin'in web arayüzünü açar", 'en': 'Opens the web interface of Beyin'}
 
 # Runs inside the installed copy, so the shortcut is written by the code it starts and this file stays small.

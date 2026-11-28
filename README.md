@@ -241,7 +241,7 @@ python scripts/measure.py VAULT --api --no-beyin --repeat 20 --idle 60
 
 İlk komut ilk ve tekrar tarama sürelerini, türlere göre sayıları, uyarıları ve belleği yazdırır; ikincisi yerel API'nin sürelerini ve boştaki işlemci kullanımını ekler. Bellek yalnızca `/proc/self/status` olan sistemlerde ölçülür. Beyin çağrılarını da ölçmek için `--no-beyin`'i kaldır.
 
-[Kurulum rehberi](docs/INSTALL.md) · [Performans raporu](docs/PERFORMANCE.md) · [Neler değişti](CHANGELOG.md) · Lisans: [MIT](LICENSE)
+[Kurulum rehberi](docs/INSTALL.md) · [Performans raporu](docs/PERFORMANCE.md) · [Neler değişti](CHANGELOG.md) · Lisans: [MIT](LICENSE) · [Köken](NOTICE)
 
 ## In English
 
