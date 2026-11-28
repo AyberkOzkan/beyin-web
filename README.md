@@ -139,6 +139,8 @@ Bir güvenlik açığı bulursan herkese açık issue yerine deponun **Security*
 | `--reuse` | Aynı vault için çalışan bir arayüz varsa yenisini başlatmaz, onun adresini açar. Kısayol bunu kullanır. |
 | `--version` | `beyin-web 0.2.2` yazdırıp çıkar. |
 
+Yan menüdeki vault kartı, “Bu makine” ile son yedekler arasında geçiş yapabileceğin ve “Şimdi yedek al” düğmesiyle yeni yedek oluşturabileceğin bir seçicidir. Seçtiğin yedek, sarı “Yalnızca görüntüleme” şeridiyle salt okunur açılır; “Kendi vault'una dön” düğmesi ana vault'a götürür.
+
 Vault şu sırayla aranır: `--vault` → `BEYIN_VAULT` → `config.json` içindeki `vault` → bulunulan klasör (içinde `beyin.py` veya `.obsidian` varsa). Göreli yollar bulunulan klasöre göre çözülür. Öncelikli yol geçersizse sonraki aday denenmez.
 
 `config.json` yeri:

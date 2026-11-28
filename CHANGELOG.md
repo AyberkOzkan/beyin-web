@@ -4,7 +4,7 @@
 
 - Sağlık penceresine Beyin'in olay, gizlilik, görev, model çağrısı, gözden geçirme, bilgi tazeliği ve git yedeği denetimleri eklendi.
 - Gizli kaynakları anan receipt'ler artık kaynak sayısıyla gösteriliyor; özetleri ve gizli kaynak referansları zincir boyunca ayıklanıyor.
-
+- Yan menüde vault ve yedek seçici ile “Şimdi yedek al” düğmesi eklendi; yedek görünümü sarı salt okunur şerit ve zeminle ayırt edilir, ana vault'a tek tıkla dönülür.
 - Bir yedek salt okunur açılabiliyor: ZIP özetiyle doğrulanıyor, güvenle çıkarılıyor ve ayrı bir beyin-web sunucusunda Beyin'siz, yazmasız gösteriliyor (`POST /api/v1/backups/<id>/open`); boşta 30 dakikada kendisi kapanıyor.
 - Sağlamlık düzeltmeleri: `--reuse` salt okunur ve yazılabilir sunucuyu karıştırmıyor; hedef güncellemesi dosya izinlerini koruyor; sunucu yeniden başlayınca eski önbellek etiketi kullanılmıyor; hafıza klasörü mutlak yol olarak gelince de tanınıyor; sayfa gece yarısı ve gün dönümünde yenileniyor; eşzamanlı ilk başlatmada belirteç boş kalmıyor; Windows başlatıcısı Python 3.11'den eskisini seçmiyor.
 - Gizlilik denetimi tırnaklı anahtarlar, kapanmamış ön bilgi, eşdeğer receipt yolları ve sağlık yanıtındaki hafıza dosyaları için sıkılaştırıldı; geçersiz tarihli oturum kartları artık günlükleri bozmuyor.
