@@ -258,3 +258,7 @@ Security: the server listens only on `127.0.0.1`, with no external requests, tel
 **Private stays private.** Notes with `visibility: private` and notes in sensitive folders with names such as kasa, şifre, finans, müşteri or gizli never appear on pages, in searches or in the graph. A receipt referring to a hidden source is hidden too. Beyin uses the same privacy rule.
 
 Writing is enabled by default. The interface changes or moves to `.trash` only goal and habit notes under `goals/`. Permanent deletion from the Bin is available only for goal and habit notes inside `.trash` and cannot be undone. `--read-only` or `"read_only": true` in `config.json` disables all vault writes. Write requests require the page's own origin, JSON and a custom header; a strict CSP blocks remote resources and inline scripts, and private notes are filtered before reaching the interface.
+
+### İlk kurulumda bulunan yedekler
+
+“Yedek bulundu” penceresi, beyin-web ilk kez kurulduğunda yedek klasöründe yedek varsa bir kez gösterilir. “Yeni bir vault olarak geri yükle”, yedeği mevcut vault'un yanındaki yeni bir klasöre açar; mevcut dosyalara dokunmaz ve beyin-web bir sonraki açılışta yeni klasörü gösterir.
