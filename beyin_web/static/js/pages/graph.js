@@ -46,7 +46,8 @@ export function render(root, params = {}) {
     return el("label", { class: "graph-check" }, input, t(key));
   };
   const filters = el("div", { class: "graph-filters row" },
-    el("div", { class: "graph-search stack" }, search, searchStatus),
+    el("div", { class: "graph-search" },
+      el("div", { class: "graph-select" }, el("span", {}, t("graph.searchLabel")), search), searchStatus),
     el("label", { class: "graph-select" }, el("span", {}, t("graph.type")), kind),
     el("label", { class: "graph-select" }, el("span", {}, t("graph.project")), project),
     checkbox("graph-connected", "graph.connected", state.connectedOnly, "connectedOnly"),

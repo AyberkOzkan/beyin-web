@@ -58,7 +58,7 @@ export function doodleLayer(workspace, main) {
     }));
   }
 
-  const schedule = () => { if (!frame) frame = requestAnimationFrame(draw); };
+  const schedule = () => { if (!frame) frame = setTimeout(draw, 150); };
   new ResizeObserver(schedule).observe(main);
   new MutationObserver(schedule).observe(main, { childList: true, subtree: true });
   main.addEventListener("load", schedule, true);

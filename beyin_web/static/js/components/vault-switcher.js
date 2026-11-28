@@ -32,12 +32,13 @@ export function vaultSwitcher({ onError = () => {} } = {}) {
     el("div", { class: "vault-backup-toolbar" }, backupButton, age), result);
   const popup = el("div", { id: "vault-switcher-popover", class: "vault-popover", popover: "auto", role: "dialog",
     "aria-label": t("backup.switch.label") }, viewDate, rows, allBackups, actions);
+  const triggerLabel = el("span", {}, t("backup.switch.button"));
   const trigger = el("button", { type: "button", class: "vault-trigger", popovertarget: "vault-switcher-popover",
-    "aria-label": t("backup.switch.label"), "aria-haspopup": "dialog", "aria-expanded": "false" }, mark, name,
-    el("span", { class: "vault-trigger-arrow", "aria-hidden": "true" }, icon("arrow-left")));
+    "aria-label": t("backup.switch.label"), "aria-haspopup": "dialog", "aria-expanded": "false" },
+    icon("shield-check"), triggerLabel);
   const root = el("div", { class: "vault-switcher" },
-    el("p", { class: "vault-name" }, trigger), records,
-    el("p", { class: "vault-scan" }, scan, scanDate), popup);
+    el("p", { class: "vault-name" }, mark, name),
+    el("div", { class: "vault-summary" }, records, el("p", { class: "vault-scan" }, scan, scanDate)), trigger, popup);
   popup.addEventListener("toggle", () => {
     trigger.setAttribute("aria-expanded", String(popup.matches(":popover-open")));
   });
@@ -46,10 +47,17 @@ export function vaultSwitcher({ onError = () => {} } = {}) {
     if (node.textContent !== value) node.textContent = value;
   }
 
-  function updateAge() {
+  function backupAge() {
     const days = lastBackupAge(listing?.last, new Date());
-    text(age, days == null ? t("backup.last.none") : days === 0
-      ? t("backup.last.today") : t("backup.last.days", { count: days }));
+    if (days == null) return null;
+    return days === 0 ? t("backup.age.today") : days === 1
+      ? t("backup.age.yesterday") : t("backup.age.days", { count: days });
+  }
+
+  function updateAge() {
+    const label = backupAge();
+    text(age, label == null ? t("backup.last.none") : t("backup.last", { age: label }));
+    text(triggerLabel, label == null ? t("backup.switch.button") : t("backup.switch.buttonAge", { age: label }));
   }
 
   function renderRows() {

@@ -55,7 +55,8 @@ class LanguageSwitchTests(LanguageTestCase):
         self.assertNotIn("Ocak", self.text("#main .journal-selected-heading"))
         count = len(self.source.snapshot().records)
         self.assertEqual(self.text("#vault-records"), f"{count} records")
-        self.assertEqual(self.wait_for("#global-search").get_attribute("placeholder"), english["shell.searchPlaceholder"])
+        self.assertEqual(self.text("#global-search .global-search-placeholder"), english["shell.searchPlaceholder"])
+        self.assertEqual(self.wait_for("#global-search").get_attribute("aria-label"), english["shell.searchLabel"])
         self.assertEqual(self.wait_for(".settings-button").get_attribute("aria-label"), "Settings")
 
         self.driver.refresh()
@@ -64,6 +65,7 @@ class LanguageSwitchTests(LanguageTestCase):
         self.assertEqual(self.text("#main h1"), "Journal")
 
         self.switch_language("tr")
+        self.assertEqual(self.text("#global-search .global-search-placeholder"), turkish["shell.searchPlaceholder"])
         self.assertEqual(self.text("#main h1"), turkish["page.journal.title"])
         self.assertEqual(self.text("#vault-records"), f"{count} kayıt")
         self.assert_clean_text()

@@ -14,6 +14,22 @@ from tests.e2e.support import PageTestCase
 class GraphTests(PageTestCase):
     beyin = False
 
+    def test_filter_controls_share_a_forty_pixel_baseline(self) -> None:
+        self.driver.set_window_size(1672, 941)
+        self.open("#/grafik")
+        self.canvas()
+        self.wait_for("#graph-project option[value='atlas']")
+        self.driver.execute_async_script("document.fonts.ready.then(() => arguments[arguments.length - 1]())")
+        controls = self.driver.execute_script("""
+            return [...document.querySelectorAll('.graph-search .filter-box, .graph-select select, .graph-check')]
+              .map(node => { const r = node.getBoundingClientRect(); return {bottom: r.bottom, height: r.height}; });
+        """)
+        self.assertEqual(len(controls), 5)
+        self.assertLessEqual(max(item["bottom"] for item in controls) - min(item["bottom"] for item in controls), 1)
+        for item in controls:
+            self.assertAlmostEqual(item["height"], 40, delta=1)
+        self.assertEqual(self.console_errors(), [])
+
     def canvas(self) -> Any:
         return self.wait_for(".graph-canvas")
 

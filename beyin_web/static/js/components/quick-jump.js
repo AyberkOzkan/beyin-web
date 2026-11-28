@@ -109,7 +109,7 @@ export function quickJump({ pages }) {
   }
   function open() {
     if (dialog.open) return;
-    opener = document.activeElement;
+    opener = document.getElementById("global-search") || document.activeElement;
     dialog.showModal();
     input.setAttribute("aria-expanded", "true");
     draw();

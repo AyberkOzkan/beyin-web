@@ -14,6 +14,26 @@ class BackupTests(PageTestCase):
         self.backup_dir = self.vault.parent / "test-backups"
         self.restart_server()
 
+    def test_written_trigger_shows_the_last_backup_age_and_opens_the_popover(self) -> None:
+        self.open()
+        self.wait_for('.home-page[aria-busy="false"]')
+        trigger = self.wait_for(".vault-trigger")
+        self.assertEqual(trigger.tag_name, "button")
+        self.assertEqual(trigger.text, "Yedekler")
+        trigger.click()
+        self.wait_for("#vault-switcher-popover:popover-open")
+        self.wait_until(lambda driver: self.text(".vault-backup-age") == self.messages["backup.last.none"])
+        self.assertEqual(trigger.get_attribute("aria-expanded"), "true")
+        trigger.click()
+        create_backup(self.vault, self.backup_dir, now=datetime.now(timezone.utc), beyin_version=None)
+        self.driver.execute_script("document.dispatchEvent(new CustomEvent('beyin:changed'))")
+        self.wait_until(lambda driver: trigger.text == "Yedekler · bugün")
+        self.assertIn("·", trigger.text)
+        trigger.click()
+        self.wait_for("#vault-switcher-popover:popover-open")
+        self.assertEqual(trigger.get_attribute("aria-expanded"), "true")
+        self.assertEqual(self.console_errors(), [])
+
     def test_main_server_creates_a_backup_and_refreshes_the_switcher(self) -> None:
         self.open()
         self.wait_for('.home-page[aria-busy="false"]')

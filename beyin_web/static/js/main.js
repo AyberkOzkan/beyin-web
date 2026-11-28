@@ -212,10 +212,12 @@ function buildShell(pulse) {
     event.preventDefault();
     links[index].focus();
   });
-  const search = el("input", { id: "global-search", type: "search", autocomplete: "off", placeholder: t("shell.searchPlaceholder"), "aria-label": t("shell.searchLabel") });
-  search.addEventListener("keydown", event => {
-    if (event.key === "Enter") { event.preventDefault(); location.hash = `/arama?q=${encodeURIComponent(search.value)}`; }
-  });
+  const platform = navigator.userAgentData?.platform || navigator.platform;
+  const shortcut = /Mac/i.test(platform) ? "⌘K" : t("shell.searchShortcut");
+  const search = el("button", { id: "global-search", type: "button", class: "global-search",
+    "aria-label": t("shell.searchLabel"), "aria-haspopup": "dialog" }, icon("search"),
+    el("span", { class: "global-search-placeholder" }, t("shell.searchPlaceholder")), el("kbd", {}, shortcut));
+  search.addEventListener("click", () => jump.open());
   drawer = healthDrawer();
   settings = settingsDrawer({ language, onStopped: showStopped });
   jump = quickJump({ pages: navigation.map(([page, href, icon]) => ({ title: t(`page.${page}.title`), href, icon })) });
@@ -228,7 +230,7 @@ function buildShell(pulse) {
   }
   document.addEventListener("toggle", () => setTimeout(showPendingFirstRun, 0), true);
   document.getElementById("topbar").replaceChildren(
-    el("label", { class: "global-search" }, icon("search"), search, el("kbd", {}, t("shell.searchShortcut"))),
+    search,
     el("div", { id: "beyin-update-notice", class: "beyin-update-notice", role: "status", hidden: true }),
     el("div", { class: "topbar-actions" },
       el("button", { type: "button", class: "local-status", "aria-haspopup": "dialog", onclick: drawer.open },
@@ -259,7 +261,7 @@ function buildShell(pulse) {
     } else if (event.key === "/" && !typing && !event.ctrlKey && !event.altKey && !event.metaKey) {
       if (drawer.root.open || settings.root.open || unauthorized) return;
       event.preventDefault();
-      search.focus();
+      jump.open();
     }
   });
   document.addEventListener("beyin:health", drawer.open);

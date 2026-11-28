@@ -3,13 +3,16 @@
 /* Styles of the graph page and of the components introduced with it. */
 /* The canvas owns a fixed drawing surface; the details panel can grow independently. */
 .graph-page { min-width: 0; }
-.graph-filters { padding: 16px; margin-bottom: 16px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-card); align-items: flex-start; }
-.graph-search { flex: 1 1 200px; min-width: 160px; gap: 4px; }
+.graph-filters { padding: 16px; margin-bottom: 16px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-card); align-items: flex-end; }
+.graph-search { position: relative; flex: 1 1 200px; min-width: 160px; }
+.graph-search .graph-select { max-width: none; }
+.graph-search-status { position: absolute; top: 100%; left: 0; }
 .graph-search-status:empty { display: none; }
 .graph-select { display: grid; gap: 4px; min-width: 130px; max-width: 200px; font-size: 13px; }
 .graph-select select { width: 100%; min-width: 0; padding: 8px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-control); }
+.graph-select select, .graph-filters .filter-box { height: 40px; box-sizing: border-box; }
 .graph-project-state:empty { display: none; }
-.graph-check { display: flex; align-items: center; gap: 8px; padding-top: 26px; font-size: 13px; }
+.graph-check { display: flex; align-items: center; gap: 8px; height: 40px; padding-top: 0; font-size: 13px; }
 .graph-check input { accent-color: var(--sage-deep); }
 .graph-layout { display: grid; grid-template-columns: minmax(0, 1fr) var(--context-width); gap: var(--gap); align-items: start; }
 .graph-area { min-width: 0; min-height: clamp(420px, calc(100vh - 340px), 900px); border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--space); overflow: hidden; }
