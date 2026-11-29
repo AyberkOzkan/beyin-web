@@ -2,6 +2,8 @@
 
 ## Yayımlanmamış
 
+- Uygulama penceresinde beyin-web'in kendi simgesi görünüyor. Üst çubuk sayfa kayarken yerinde kalıyor; aşağı inince sağ altta “Başa dön” düğmesi çıkıyor. En fazla beş yedek tutuluyor: dolunca yeni yedek alınmıyor, her yedeğin yanında onay isteyen bir silme düğmesi var; en az iki yedek korunur. Başka bir bilgisayarda alınan yedek “Yedek yükle” ile bu makineye alınabiliyor.
+
 - Kısayol beyin-web'i adres çubuğu ve sekmesi olmayan ayrı bir pencerede açıyor (Edge, Chrome ya da Brave; yoksa varsayılan tarayıcı). Pencere kapanınca sunucu da kısa süre içinde kapanıyor. Eski davranış için `config.json`'da `"app_window": false` ya da `--browser-tab`.
 
 - Arayüz: üst çubuktaki kutu artık her şeye tek giriş (tıkla, `Ctrl K` ya da `/`); kısayol kutunun üstünde yazıyor. Yan menüdeki yedek seçicisi yazılı “Yedekler” düğmesiyle açılıyor. Grafik süzgeçleri aynı hizada. Kenar karalamaları sayfa içinde gezinirken yer değiştirmiyor.

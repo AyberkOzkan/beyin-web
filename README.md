@@ -274,6 +274,10 @@ Restored vaults do not run Beyin for security; if you made the backup, delete `.
 
 ### İlk kurulumda bulunan yedekler
 
+En fazla beş yedek tutulur; “Yedek yükle” ile başka bilgisayardan bir ZIP yedeği alınabilir ve her yedeğin yanındaki silme düğmesi onay ister; en az iki yedek korunur, iki ya da daha az yedekte silme düğmeleri açıklamalı olarak etkisizdir.
+
+At most five backups are kept; “Upload backup” imports a ZIP backup from another computer, and each backup has a delete button that asks for confirmation; at least two backups are preserved, with an explanatory tooltip on inactive delete buttons when two or fewer remain.
+
 “Yedek bulundu” penceresi, beyin-web ilk kez kurulduğunda yedek klasöründe yedek varsa bir kez gösterilir. “Yeni bir vault olarak geri yükle”, yedeği mevcut vault'un yanındaki yeni bir klasöre açar; mevcut dosyalara dokunmaz ve beyin-web bir sonraki açılışta yeni klasörü gösterir.
 
 Geri yüklenen vault'ta güvenlik için Beyin çağrılmaz; yedeği sen aldıysan vault'taki `.beyin-web-restored` dosyasını silip beyin-web'i yeniden başlat.
