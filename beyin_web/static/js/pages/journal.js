@@ -59,14 +59,17 @@ function paintNavigation(state) {
   }, icon(direction === "previous" ? "chevron-left" : "chevron-right"))));
 }
 
-function paintDay(state, data) {
-  const summary = daySummary(data);
+function paintSummary(state, summary = null) {
   state.summary.body.replaceChildren(el("div", { class: "journal-summary-grid" },
     [["receipts", "receipt"], ["workedNotes", "file-text"], ["learned", "lightbulb"], ["sessions", "history"]].map(([key, name]) =>
       el("div", { class: "journal-summary-tile", role: "img", "data-summary": key,
-        "aria-label": t(`journal.summary.${key}.label`, { count: summary[key] }) },
+        "aria-label": t(`journal.summary.${key}.label`, { count: summary?.[key] ?? "—" }) },
       el("div", { class: "journal-summary-content", "aria-hidden": "true" }, icon(name),
-        el("strong", { class: "journal-summary-number" }, summary[key]), el("span", {}, t(`journal.summary.${key}`)))))));
+        el("strong", { class: "journal-summary-number" }, summary?.[key] ?? "—"), el("span", {}, t(`journal.summary.${key}`)))))));
+}
+
+function paintDay(state, data) {
+  paintSummary(state, daySummary(data));
   state.sessions.root.hidden = !data.cards.length;
   state.sessions.body.replaceChildren(...data.cards.map(session => el("article", { class: "journal-session" },
     el("div", { class: "row" }, el("h3", {}, session.label),
@@ -154,8 +157,9 @@ async function loadDay(state) {
   if (active !== state) return;
   const request = ++state.dayRequest;
   busy(state, "day", true);
-  state.sessions.root.hidden = false;
-  for (const part of [state.summary, state.sessions, state.timeline, state.changed]) part.body.replaceChildren(skeleton());
+  state.sessions.root.hidden = true;
+  paintSummary(state);
+  for (const part of [state.sessions, state.timeline, state.changed]) part.body.replaceChildren(skeleton());
   try {
     const data = await get(`/api/v1/journal/days/${state.date}`);
     if (active === state && request === state.dayRequest) paintDay(state, data);
@@ -212,6 +216,8 @@ export function render(root, params = {}) {
     pending: {}, monthRequest: 0, dayRequest: 0, heatRequest: 0, upcomingRequest: 0,
   };
   active = state;
+  state.sessions.root.hidden = true;
+  paintSummary(state);
   const heading = el("header", { class: "page-heading" }, el("h1", {}, t("page.journal.title")),
     el("p", { class: "journal-notice" }, icon("info"), t("journal.notice")), headingArt("journal"));
   const selected = el("section", { class: "card journal-selected-heading" },
@@ -220,7 +226,7 @@ export function render(root, params = {}) {
   state.changed.root.append(el("small", { class: "journal-file-time" }, t("journal.fileTime")));
   state.root.append(heading, el("div", { class: "three-columns journal-columns" },
     el("aside", { class: "stack journal-left" }, state.calendar.root, state.monthDays.root),
-    el("div", { class: "stack journal-center" }, selected, state.sessions.root, state.timeline.root),
+    el("div", { class: "stack journal-center" }, selected, state.timeline.root, state.sessions.root),
     el("aside", { class: "stack journal-right" }, state.summary.root, state.heatmap.root, state.changed.root, state.upcoming.root)));
   state.click = event => {
     if (active !== state) return;

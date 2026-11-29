@@ -6,6 +6,15 @@
 .journal-notice .icon { margin-top: 3px; }
 .journal-columns { align-items: start; }
 .journal-columns .stack { align-content: start; }
+/* The calendar measured 459px (six weeks). Keep that envelope for shorter months too,
+   including the initial default-day redirect, so the month list never moves upwards. */
+#journal-calendar { min-height: 459px; }
+/* Heatmap measured 219px; summary uses its actual four-tile structure with empty counts. */
+#journal-heatmap:has(.skeleton) { min-height: 219px; }
+/* Timeline measured 557px (1469px in the narrow centre column). Optional sessions follow
+   it, so showing them cannot displace receipts; short populated days keep them below the fold. */
+#journal-timeline:has(.skeleton, .journal-timeline) { min-height: 557px; }
+.journal-center > [hidden] { display: none; }
 .journal-selected-heading, .journal-month-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .journal-selected-heading h2, .journal-month-heading h3 { margin: 0; }
 .journal-day-navigation, .journal-month-heading .row { flex-wrap: nowrap; gap: 4px; }

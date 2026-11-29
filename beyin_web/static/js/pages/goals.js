@@ -8,8 +8,8 @@ import { monthFromParam, monthDays, monthLabel, monthNavigation, goalsHash, grou
   habitCount, goalPayload } from "./goals-model.js";
 
 export const handlesChanges = true;
-const definitions = [["long", "target"], ["year", "flag"], ["theme", "sun"], ["areas", "tag"], ["habits", "square-check"],
-  ["trash", "history"]];
+const definitions = [["long", "target"], ["year", "flag"], ["areas", "tag"], ["habits", "square-check"],
+  ["theme", "sun"], ["trash", "history"]];
 let active;
 // What the reader had open survives a month change, which renders the page anew.
 let kept = null;
@@ -242,7 +242,12 @@ async function load(state, showSkeleton = true, always = true) {
     state.trash = discarded.items;
     state.month = month;
     state.shown = shown;
-    if (always || !unchanged) draw(state);
+    if (always || !unchanged) {
+      draw(state);
+      // A month change restores the form after the skeleton. Bring its actions back into view
+      // instead of leaving them beneath the sticky top bar at the old scroll position.
+      if (showSkeleton && state.formNode) state.formNode.scrollIntoView({ block: "center" });
+    }
   } catch (error) {
     if (active !== state || request !== state.request || error.code === "unauthorized") return;
     state.sections.forEach(section => section.querySelector(".goals-body").replaceChildren(
@@ -264,6 +269,7 @@ export function render(root, params = {}) {
   const grid = el("div", { class: "goals-grid" }, definitions.map(([key, name]) => {
     const section = card(t(`goals.${key}.title`), [el("div", { class: "goals-body" }, skeleton(3))], name);
     section.id = `goals-${key}`;
+    section.hidden = key === "theme" || key === "trash";
     section.querySelector(".card-title").append(el("div", { class: "goals-actions" }));
     state.sections.set(key, section);
     return section;

@@ -82,11 +82,11 @@ class JournalTests(PageTestCase):
         self.open_day("2026-01-05")
         self.assertEqual(self.all(".journal-project-inferred"), [])
 
-    def test_sessions_precede_receipts_and_source_link_opens_record(self) -> None:
+    def test_sessions_follow_receipts_and_source_link_opens_record(self) -> None:
         self.open_day("2026-01-12")
         self.assertTrue(self.driver.execute_script(
-            "return Boolean(document.querySelector('#journal-sessions').compareDocumentPosition("
-            "document.querySelector('#journal-timeline')) & Node.DOCUMENT_POSITION_FOLLOWING)"))
+            "return Boolean(document.querySelector('#journal-timeline').compareDocumentPosition("
+            "document.querySelector('#journal-sessions')) & Node.DOCUMENT_POSITION_FOLLOWING)"))
         record = self.golden("journal_day")["receipts"][0]["refs"][0]
         link = self.wait_for(".journal-refs a")
         self.assertTrue(link.get_attribute("href").endswith("#/not/" + record["rid"]))

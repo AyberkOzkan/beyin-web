@@ -9,6 +9,12 @@
 .goals-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
 .goals-grid > .card { min-width: 0; }
 .goals-grid > .card[hidden] { display: none; }
+/* Long/year lists and areas measured 354px in a filled vault. Keep short populated lists at that
+   height too, so the areas card has the same bounds before and after the first response. */
+#goals-long:has(.skeleton, .goals-goal), #goals-year:has(.skeleton, .goals-goal),
+#goals-areas:has(.skeleton, .goals-areas) { min-height: 354px; }
+/* Habits measured 410px; optional theme/trash cards start after it, below the first screen. */
+#goals-habits:has(.skeleton) { min-height: 410px; }
 .goals-grid .card-title { flex-wrap: wrap; }
 .goals-actions { margin-left: auto; }
 .goals-goal { padding: 12px 0; border-bottom: 1px solid var(--line); }
@@ -75,5 +81,5 @@
 .goals-day[aria-pressed="true"]:disabled { background: var(--sage); border-color: var(--sage); border-style: solid; }
 @media (min-width: 1200px) {
   .goals-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  #goals-habits, #goals-trash, #goals-theme[hidden] + #goals-areas { grid-column: 1 / -1; }
+  #goals-areas, #goals-habits, #goals-theme, #goals-trash { grid-column: 1 / -1; }
 }

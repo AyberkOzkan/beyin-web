@@ -6,8 +6,14 @@
 .reports-navigation { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; min-height: 44px; }
 .reports-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
 .reports-grid > .card { min-width: 0; }
+/* Filled project/knowledge cards measured 1907px. Reserve the row during loading so learned
+   items start below the fold even when these lists arrive after the period cards. */
+#reports-projects:has(.skeleton), #reports-knowledge:has(.skeleton) { min-height: 1907px; }
 .reports-body { margin-top: 16px; }
 .reports-period { display: grid; gap: 20px; }
+/* Week/month measured 254px on desktop. Empty stats keep their rows and the plot keeps
+   the real chart's 360:140 ratio, including when the period layout stacks on smaller screens. */
+.reports-chart-placeholder { aspect-ratio: 360 / 140; min-width: 0; }
 .reports-chart { display: block; width: 100%; min-width: 0; }
 .reports-chart text { fill: var(--ink-soft); font-size: 12px; }
 .reports-axis { stroke: var(--line); }

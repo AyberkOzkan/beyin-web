@@ -51,11 +51,12 @@ function updateFilters(state) {
   drawList(state);
 }
 
-function drawControls(state) {
-  const counts = projectCounts(state.projects);
+function drawControls(state, loading = false) {
+  const counts = loading ? { all: "—", active: "—" } : projectCounts(state.projects);
   state.controls.replaceChildren(filterBox({ label: t("projects.filter"), value: state.query,
+    disabled: loading,
     onInput: value => { if (current(state)) { state.query = value; updateFilters(state); } } }),
-  tabs(["all", "active"].map(id => ({ id, label: t(`projects.tab.${id}`, { count: counts[id] }) })), state.tab,
+  tabs(["all", "active"].map(id => ({ id, disabled: loading, label: t(`projects.tab.${id}`, { count: counts[id] }) })), state.tab,
     id => { if (current(state)) { state.tab = id; updateFilters(state); } }));
 }
 
@@ -216,7 +217,7 @@ async function loadList(state) {
 
 export function render(root, params = {}) {
   destroy();
-  const controls = el("div", { class: "projects-controls stack" }, skeleton(2));
+  const controls = el("div", { class: "projects-controls stack" });
   const list = el("div", { id: "projects-list", class: "stack" });
   const left = el("section", { class: "projects-left stack", "aria-labelledby": "projects-page-title" },
     el("h1", { id: "projects-page-title" }, t("page.projects.title")), controls, list);
@@ -233,6 +234,7 @@ export function render(root, params = {}) {
     tab: params.tab === "active" ? "active" : "all", projects: [], listeners: new AbortController(),
     listVersion: 0, projectVersion: 0, noteVersion: 0 };
   active = state;
+  drawControls(state, true);
   root.replaceChildren(page);
   showProjectLoading(state);
   void loadList(state);

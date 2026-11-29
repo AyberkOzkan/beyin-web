@@ -63,12 +63,19 @@ function chart(period, key) {
 function stats(period, key) {
   return el("dl", { class: "reports-stats" }, ["receipts", "active_days", "worked_notes", "learned_count"].map(name =>
     el("div", { "data-stat": name }, el("dt", {}, t(`reports.stat.${name}`)),
-      el("dd", {}, el("strong", {}, name === "active_days" ? activeDaysLabel(period[name], key === "week" ? 7 : 30) : period[name])),
-      name === "receipts" && el("small", {}, t(`reports.${key}.previous`, { count: period.previous_receipts })))));
+      el("dd", {}, el("strong", {}, !period ? "—" :
+        name === "active_days" ? activeDaysLabel(period[name], key === "week" ? 7 : 30) : period[name])),
+      name === "receipts" && el("small", {}, t(`reports.${key}.previous`, { count: period?.previous_receipts ?? "—" })))));
 }
 
 function periodCard(period, key) {
-  return [el("div", { class: "reports-period" }, period.receipts ? chart(period, key) : empty(key), stats(period, key))];
+  const plot = !period ? el("div", { class: "reports-chart-placeholder" }, skeleton()) :
+    period.receipts ? chart(period, key) : empty(key);
+  return [el("div", { class: "reports-period" }, plot, stats(period, key))];
+}
+
+function loading(key) {
+  return ["week", "month"].includes(key) ? periodCard(null, key) : [skeleton()];
 }
 
 function projectRows(projects) {
@@ -130,7 +137,7 @@ function paint(state, data) {
 async function load(state) {
   const request = ++state.request;
   state.root.setAttribute("aria-busy", "true");
-  state.bodies.forEach(body => body.replaceChildren(skeleton()));
+  state.bodies.forEach((body, key) => body.replaceChildren(...loading(key)));
   try {
     const data = await get("/api/v1/reports", state.week ? { week: state.week } : {});
     if (active === state && state.request === request) paint(state, data);
@@ -163,7 +170,7 @@ export function render(root, params = {}) {
   state.root.addEventListener("click", state.click);
   const grid = el("div", { class: "reports-grid" });
   for (const [key, name] of definitions) {
-    const body = el("div", { class: "reports-body" }, skeleton());
+    const body = el("div", { class: "reports-body" }, loading(key));
     const section = card(t(`reports.${key}.title`), [body], name);
     section.id = `reports-${key}`;
     state.bodies.set(key, body);

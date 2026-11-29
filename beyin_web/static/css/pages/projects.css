@@ -6,6 +6,10 @@
 .projects-left h1 { font-size: 36px; margin-bottom: 0; }
 .projects-controls .filter-box input { min-width: 0; }
 .projects-controls .tab { flex: 1; }
+/* Filter and tabs are drawn with empty counts from the start: their old skeleton was 71px shorter. */
+/* Tasks measured 380px and knowledge 152px; keep following context cards in place while loading. */
+#projects-tasks:has(.skeleton, .projects-task) { min-height: 380px; }
+#projects-knowledge:has(.skeleton) { min-height: 152px; }
 .projects-project { display: grid; gap: 12px; padding: 20px; color: var(--ink); text-decoration: none; }
 .projects-project > strong { font: 700 25px/1.2 var(--font-heading); }
 .projects-summary { margin: 0; color: var(--ink-soft); font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
