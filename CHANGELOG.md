@@ -2,6 +2,8 @@
 
 ## Yayımlanmamış
 
+- Düzeltme: Ana Sayfa açılırken içerik gelince aşağı kayıyordu (gerçek bir vault'ta yaklaşık 100 piksel); kartlar artık yüklenirken dolu yüksekliklerini ayırıyor. Raporlar ve Hedefler'deki iki küçük kayma da giderildi.
+
 - Sunucu kapanınca yeniden açma adımlarını gösteren bağlantı ekranı eklendi; aynı oturum geri gelirse sayfa kendiliğinden devam eder. Ekran, sunucu kapalıyken sayfa yenilendiğinde de açılır.
 
 - Testler türlerine göre klasörlere ayrıldı; `scripts/check.py` (quick / full / release) her platformda tek giriş, kapsam raporu veriyor; GitHub Actions Linux'ta üç Python sürümüyle, Windows'ta Edge'deki tarayıcı testleriyle koşuyor.
