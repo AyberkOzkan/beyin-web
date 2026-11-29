@@ -104,6 +104,33 @@ class FaviconTests(ServerCase):
                 self.assertNotIn("data:,", html)
 
 
+class ListenBacklogTests(unittest.TestCase):
+    def test_a_burst_of_connections_waits_instead_of_being_refused(self) -> None:
+        # A page load opens many connections at once; while the server is busy they wait in the
+        # listen queue. Python's default queue of 5 made Windows refuse the rest, and the page came
+        # up without some of its scripts and styles (measured 2026-11-29). Nothing accepts here, so
+        # every connection has to fit in the queue.
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        vault = make_vault(Path(temporary.name))
+        server = create_server(Settings(vault=vault, port=0, token_enabled=False),
+                               MarkdownSource(vault), BeyinRuntime(vault))
+        self.addCleanup(server.server_close)
+        sockets: list[socket.socket] = []
+        self.addCleanup(lambda: [item.close() for item in sockets])
+        refused = 0
+        for _ in range(40):
+            item = socket.socket()
+            item.settimeout(2)
+            sockets.append(item)
+            try:
+                item.connect(("127.0.0.1", server.server_address[1]))
+            except OSError:
+                refused += 1
+                break  # Windows retries a refused connection for seconds; one is enough to fail.
+        self.assertEqual(refused, 0)
+
+
 class RestoredVaultTests(unittest.TestCase):
     def test_main_disables_restored_vault_without_running_beyin(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

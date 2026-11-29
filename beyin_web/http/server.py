@@ -46,6 +46,9 @@ MAX_WRITE_BODY = 16 * 1024
 class BeyinHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = os.name != "nt"
     MAX_CONNECTIONS = 32
+    # Python's default listen queue is 5. A page load opens a burst of connections; while the server
+    # is busy (a scan of a large vault), Windows refused the rest and scripts and styles failed to load.
+    request_queue_size = 128
 
     def __init__(
         self, settings: Settings, source: VaultSource, runtime: BeyinRuntime,

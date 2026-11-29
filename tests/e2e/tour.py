@@ -230,6 +230,8 @@ const keys=new Set(arguments[1] || []), turkish=arguments[2] || [], english=argu
 const bad=/(?<![\p{L}\p{N}_])(?:undefined|null|NaN|Invalid Date)(?![\p{L}\p{N}_])|\[object|\{\p{L}[\p{L}\p{N}_]*\}/u;
 for(const e of nodes('*')) {
   if(['SCRIPT','STYLE','NOSCRIPT'].includes(e.tagName))continue;
+  // A note's own text is the vault owner's (a note about JSON may well say null); only the interface can leak.
+  if(e.closest('.markdown-body,pre,code'))continue;
   const direct=[...e.childNodes].filter(n=>n.nodeType===Node.TEXT_NODE).map(n=>n.textContent || '').join(' ').trim();
   const text=(e.innerText || '').trim();
   if(keys.has(direct))out.push(row(e,'Translation key: '+direct));
