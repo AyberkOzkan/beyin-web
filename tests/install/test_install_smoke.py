@@ -28,7 +28,7 @@ def real_install_files() -> list[str]:
 
 
 class InstallSmokeTests(unittest.TestCase):
-    def test_installed_server_shortcuts_and_idle_cleanup(self) -> None:
+    def test_installed_server_shortcuts_and_clean_stop(self) -> None:
         if os.environ.get("BEYIN_WEB_RELEASE") != "1":
             self.skipTest("release only")
         if os.name != "nt":
@@ -83,13 +83,24 @@ class InstallSmokeTests(unittest.TestCase):
                                     self.assertEqual(body, (app / "beyin_web/static/index.html").read_bytes())
                             finally:
                                 connection.close()
+                        # --idle-exit counts minutes, so the stop the interface offers ends the server instead.
+                        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
                         try:
-                            process.wait(timeout=5 + 10)
+                            connection.request("POST", "/api/v1/shutdown", body=b"{}", headers={
+                                "Origin": f"http://127.0.0.1:{port}", "Content-Type": "application/json",
+                                "X-Beyin-Web": "1"})
+                            response = connection.getresponse()
+                            response.read()
+                            self.assertEqual(response.status, 200)
+                        finally:
+                            connection.close()
+                        try:
+                            process.wait(timeout=15)
                         except subprocess.TimeoutExpired:
-                            self.fail("--idle-exit 5 did not stop the installed server within 15 seconds")
+                            self.fail("the installed server did not stop within 15 seconds of /api/v1/shutdown")
                         self.assertEqual(process.returncode, 0)
                         self.assertIsNotNone(record)
-                        self.assertFalse(record.exists(), "running record remains after idle shutdown")
+                        self.assertFalse(record.exists(), "running record remains after shutdown")
                     finally:
                         if process.poll() is None:
                             process.terminate()
