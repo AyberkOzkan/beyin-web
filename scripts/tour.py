@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import html
+import json
 import os
 import sys
 import threading
@@ -67,7 +68,19 @@ def open_browser(show: bool) -> Any:
     return webdriver.Edge(service=Service(executable_path=executable), options=options)
 
 
-def run_mode(driver: Any, vault: Path, language: str, destination: Path) -> TourResult:
+def run_mode(driver: Any, vault: Path, language: str, destination: Path, url: str | None = None) -> TourResult:
+    if url:
+        width, height = (1672, 941) if language == "tr" else (1280, 800)
+        # The external server has one default language. Reapply this tour's browser
+        # preference on navigation, including run_tour's initial storage reset.
+        source = "try { localStorage.setItem('beyin-web.language', " + json.dumps(language) + "); } catch (error) {}"
+        script = driver.execute_cdp_cmd("Page.addScriptToEvaluateOnNewDocument", {"source": source})
+        try:
+            return run_tour(driver, url.rstrip("/"), language, width, height,
+                            screenshots=destination, detail_limit=3)
+        finally:
+            driver.execute_cdp_cmd("Page.removeScriptToEvaluateOnNewDocument", {"identifier": script["identifier"]})
+            driver.get("about:blank")
     settings = Settings(vault=vault, port=0, token_enabled=False, read_only=True, language=language)
     source = MarkdownSource(vault, min_interval=0)
     # Use the same explicit disabled-runtime path as PageTestCase(beyin=False).
@@ -162,6 +175,7 @@ def write_report(destination: Path, results: list[TourResult], warnings: list[st
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Gerçek vault için salt okunur arayüz turu ve yerel HTML raporu.")
     parser.add_argument("--vault", required=True, type=Path)
+    parser.add_argument("--url", help="Use an existing token-free server; vault is used only for metadata comparison")
     parser.add_argument("--out")
     parser.add_argument("--lang", default="tr,en", help="tr,en veya tek dil")
     parser.add_argument("--show", action="store_true")
@@ -175,7 +189,7 @@ def main(argv: list[str] | None = None) -> int:
         if not languages or any(s not in ("tr", "en") for s in languages):
             raise ValueError("--lang yalnızca tr ve en içerebilir.")
         destination = output_path(args.out, vault, state)
-        before = {vault: snapshot(vault), state: snapshot(state)}
+        before = {vault: snapshot(vault)} if args.url else {vault: snapshot(vault), state: snapshot(state)}
     except (ValueError, OSError) as error:
         print(f"Tur başlatılamadı: {error}", file=sys.stderr)
         return 1
@@ -189,7 +203,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         for language in languages:
             try:
-                results.append(run_mode(driver, vault, language, destination))
+                results.append(run_mode(driver, vault, language, destination, args.url))
             except Exception as error:
                 warnings.append(f"{language} turu tamamlanamadı: {error}")
     finally:

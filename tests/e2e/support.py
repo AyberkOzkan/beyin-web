@@ -64,6 +64,12 @@ class BrowserTestCase(unittest.TestCase):
             cls.driver.execute_script("return document.readyState")
         except Exception as error:
             raise unittest.SkipTest(f"Edge could not start: {error}") from error
+        cls._coverage_folder = os.environ.get("BEYIN_WEB_JS_COVERAGE")
+        cls._coverage_samples: list[dict[str, Any]] = []
+        if cls._coverage_folder:
+            cls.driver.execute_cdp_cmd("Profiler.enable", {})
+            cls.driver.execute_cdp_cmd("Profiler.startPreciseCoverage", {"callCount": True, "detailed": True})
+            cls.addClassCleanup(cls.save_coverage)
         temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         cls.addClassCleanup(temporary.cleanup)
         vault = make_vault(Path(temporary.name))
@@ -75,6 +81,20 @@ class BrowserTestCase(unittest.TestCase):
         cls.thread.start()
         cls.addClassCleanup(cls.stop_server)
         cls.base_url = f"http://127.0.0.1:{cls.server.server_address[1]}"
+
+    @classmethod
+    def collect_coverage(cls) -> None:
+        if cls._coverage_folder:
+            payload = cls.driver.execute_cdp_cmd("Profiler.takePreciseCoverage", {})
+            cls._coverage_samples.extend(s for s in payload.get("result", []) if "/static/js/" in s.get("url", ""))
+
+    @classmethod
+    def save_coverage(cls) -> None:
+        cls.collect_coverage()
+        folder = Path(cls._coverage_folder)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{cls.__module__}.{cls.__name__}.json").write_text(
+            json.dumps({"result": cls._coverage_samples}, ensure_ascii=False), encoding="utf-8")
 
     @classmethod
     def stop_server(cls) -> None:
@@ -112,8 +132,11 @@ class BrowserTestCase(unittest.TestCase):
         finally:
             # Leave the page before the cleanups stop its server and delete its files:
             # a request still in flight would keep a file open, which Windows will not delete.
-            self.driver.get("about:blank")
-            super().tearDown()
+            try:
+                self.collect_coverage()
+            finally:
+                self.driver.get("about:blank")
+                super().tearDown()
 
 
 class PageTestCase(BrowserTestCase):
@@ -147,6 +170,13 @@ class PageTestCase(BrowserTestCase):
 
     def restart_server(self) -> None:
         from scripts.update_golden import NOW, TZ
+        if self._stop_page_server is not None:
+            # Cancel old-page requests before closing their server, so their
+            # connection errors cannot leak into the next origin's assertions.
+            self.collect_coverage()
+            self.driver.execute_cdp_cmd("Page.stopLoading", {})
+            self.driver.get("about:blank")
+            self.driver.get_log("browser")
         self.stop_page_server()
         self.settings = Settings(vault=self.vault, port=0, token_enabled=False, display_name=self.display_name,
                                  read_only=self.read_only, language=self.language,

@@ -13,13 +13,14 @@ import tomllib
 import unittest
 from datetime import datetime
 from pathlib import Path
+from tests.support import REPO_ROOT
 from unittest.mock import patch
 
 from beyin_web import __version__
 from beyin_web.__main__ import main, parse_args, resolve_vault
 from tests.support import DEFAULT_MTIME, FIXTURES, has_outside_link, make_vault
 
-ROOT: Path = Path(__file__).resolve().parents[1]
+ROOT: Path = REPO_ROOT
 
 
 class SmokeTests(unittest.TestCase):

@@ -8,8 +8,21 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+STATIC = REPO_ROOT / "beyin_web" / "static"
+
 FIXTURES: Path = Path(__file__).parent / "fixtures"
 DEFAULT_MTIME: float = datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp()
+
+
+def repository_path(path: Path) -> Path:
+    """Resolve an unstaged root test move without ignoring missing source files."""
+    if path.is_file() or path.parent != REPO_ROOT / "tests" or not path.match("test_*.py"):
+        return path
+    candidates = [REPO_ROOT / "tests" / folder / path.name
+                  for folder in ("unit", "api", "install", "repo")
+                  if (REPO_ROOT / "tests" / folder / path.name).is_file()]
+    return candidates[0] if len(candidates) == 1 else path
 
 
 def make_vault(tmp: Path) -> Path:

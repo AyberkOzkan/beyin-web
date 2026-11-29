@@ -11,12 +11,13 @@ import socket
 import tempfile
 import unittest
 from pathlib import Path
+from tests.support import STATIC
 from unittest.mock import patch
 
 from beyin_web.config import LANGUAGES, config_directory, load_settings, load_token, read_config
 from beyin_web.http.security import LEGACY_COOKIE_CLEAR, SECURITY_HEADERS, authenticated_api
 from tests.support import make_vault
-from tests.test_server import ServerCase
+from tests.api.test_server import ServerCase
 
 
 class SecurityTests(ServerCase):
@@ -314,7 +315,7 @@ class ConfigTests(unittest.TestCase):
                 self.assertEqual(load_settings(self.vault, directory, token_enabled=False, language="en").language, "en")
 
     def test_every_language_has_messages_and_the_page_knows_it(self) -> None:
-        static = Path(__file__).resolve().parents[1] / "beyin_web" / "static"
+        static = STATIC
         for language in LANGUAGES:
             with self.subTest(language=language):
                 self.assertTrue((static / "i18n" / f"{language}.json").is_file())

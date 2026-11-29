@@ -5,9 +5,10 @@ from __future__ import annotations
 import subprocess
 import unittest
 from pathlib import Path
+from tests.support import REPO_ROOT, repository_path
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = REPO_ROOT
 SPDX = "SPDX-License-Identifier: MIT"
 COPYRIGHT = "Copyright (c) 2026 Ayberk Özkan"
 SOURCE_ROOTS = ("beyin_web/", "scripts/", "tests/", "upstream/")
@@ -21,7 +22,7 @@ SOURCE_SUFFIXES = {".py", ".js", ".mjs", ".css", ".html", ".ps1", ".cmd"}
 
 
 def first_lines(path: Path, count: int = 4) -> list[str]:
-    with path.open(encoding="utf-8", errors="replace") as stream:
+    with repository_path(path).open(encoding="utf-8", errors="replace") as stream:
         return [stream.readline().rstrip("\r\n") for _ in range(count)]
 
 

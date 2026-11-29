@@ -18,6 +18,7 @@ from contextlib import AbstractContextManager
 from dataclasses import FrozenInstanceError, replace
 from datetime import datetime, timezone
 from pathlib import Path
+from tests.support import REPO_ROOT
 from unittest.mock import patch
 
 from beyin_web.vault.records import Record, _excerpt, make_rid
@@ -836,7 +837,7 @@ class ScanTests(unittest.TestCase):
     def test_measurement_script_only_reads(self) -> None:
         paths = [path for path in self.vault.rglob("*") if path.is_file() and not path.is_symlink()]
         before = {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
-        root = Path(__file__).resolve().parents[1]
+        root = REPO_ROOT
         result = subprocess.run(
             [sys.executable, "scripts/measure.py", str(self.vault)], cwd=root,
             capture_output=True, text=True, encoding="utf-8", timeout=20, check=False,
@@ -849,7 +850,7 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(before, {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in paths})
 
     def test_scanning_layer_has_no_upper_layer_imports(self) -> None:
-        root = Path(__file__).resolve().parents[1]
+        root = REPO_ROOT
         for filename in ("frontmatter.py", "records.py", "scan.py"):
             tree = ast.parse((root / "beyin_web" / "vault" / filename).read_text(encoding="utf-8"))
             imports = []

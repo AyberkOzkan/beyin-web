@@ -16,6 +16,7 @@ import threading
 import unittest
 import zipfile
 from pathlib import Path
+from tests.support import REPO_ROOT
 from unittest.mock import patch
 from urllib.request import Request
 
@@ -32,7 +33,7 @@ from scripts import build_release
 from tests.support import make_vault
 from upstream import beyin_v3_web as launcher
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = REPO_ROOT
 
 
 def archive(entries: dict[str, bytes], links: tuple[str, ...] = ()) -> bytes:

@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 
 from beyin_web.__main__ import serve
 from beyin_web.http.security import session_cookie
-from tests.test_server import ServerCase
+from tests.api.test_server import ServerCase
 
 
 class ClosingServerTests(ServerCase):

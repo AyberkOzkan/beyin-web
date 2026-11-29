@@ -10,8 +10,9 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from tests.support import REPO_ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = REPO_ROOT
 
 
 class LauncherTests(unittest.TestCase):
@@ -203,7 +204,7 @@ class EnglishLauncherCoverageTests(unittest.TestCase):
 
         if os.name == "nt":
             self.skipTest("POSIX launcher is tested on Linux / WSL")
-        root = Path(__file__).resolve().parents[1]
+        root = REPO_ROOT
         shell = shutil.which("sh")
         self.assertIsNotNone(shell)
         with tempfile.TemporaryDirectory() as temporary:
@@ -233,7 +234,7 @@ class EnglishLauncherCoverageTests(unittest.TestCase):
 
         if os.name != "nt":
             self.skipTest("CMD launcher is tested on Windows")
-        root = Path(__file__).resolve().parents[1]
+        root = REPO_ROOT
         with tempfile.TemporaryDirectory() as temporary:
             bin_dir = Path(temporary)
             shutil.copyfile(
@@ -269,7 +270,7 @@ class EnglishLauncherCoverageTests(unittest.TestCase):
         import sys
         from pathlib import Path
 
-        root = Path(__file__).resolve().parents[1]
+        root = REPO_ROOT
         result = subprocess.run(
             [sys.executable, "-m", "beyin_web", "--help"], cwd=root,
             capture_output=True, text=True, encoding="utf-8", check=False,
@@ -282,7 +283,7 @@ class EnglishLauncherCoverageTests(unittest.TestCase):
         import re
         from pathlib import Path
 
-        root = Path(__file__).resolve().parents[1]
+        root = REPO_ROOT
         guide = (root / "docs" / "INSTALL.md").read_text(encoding="utf-8")
         self.assertEqual(guide.count("## In English"), 1)
         english = guide.split("## In English", 1)[1]

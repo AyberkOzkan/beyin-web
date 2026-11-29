@@ -19,6 +19,7 @@ import time
 import unittest
 from collections.abc import Mapping
 from pathlib import Path
+from tests.support import REPO_ROOT
 from typing import cast
 from unittest.mock import Mock, patch
 
@@ -31,7 +32,7 @@ from beyin_web.vault.scan import MarkdownSource
 from tests.support import FIXTURES, make_vault
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = REPO_ROOT
 
 
 class ServerCase(unittest.TestCase):

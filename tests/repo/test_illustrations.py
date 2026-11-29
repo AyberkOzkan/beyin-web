@@ -6,12 +6,13 @@ import re
 import struct
 import unittest
 from pathlib import Path
+from tests.support import STATIC
 
 from beyin_web.http.server import DRAWING
 from scripts.build_icon import ICO_SIZES
 from scripts.draw_illustrations import DRAWINGS, SIZES, app_icon, brand_mark, render
 
-IMAGES = Path(__file__).resolve().parents[1] / "beyin_web" / "static" / "img"
+IMAGES = STATIC / "img"
 
 
 class IllustrationTests(unittest.TestCase):

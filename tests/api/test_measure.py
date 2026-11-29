@@ -13,6 +13,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from tests.support import REPO_ROOT
 from unittest.mock import patch
 
 from beyin_web.http.server import BeyinHTTPServer, create_server
@@ -20,7 +21,7 @@ from beyin_web.vault.scan import MarkdownSource
 from scripts import measure
 from tests.support import FIXTURES, make_vault
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = REPO_ROOT
 TIMING = re.compile(r"^api (.+): first_ms=(\d+\.\d+) median_ms=(\d+\.\d+) "
                     r"max_ms=(\d+\.\d+) status=(\d+)$", re.MULTILINE)
 

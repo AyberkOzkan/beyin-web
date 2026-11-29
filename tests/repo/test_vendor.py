@@ -6,8 +6,9 @@ import hashlib
 import re
 import unittest
 from pathlib import Path
+from tests.support import STATIC
 
-VENDOR: Path = Path(__file__).resolve().parents[1] / "beyin_web" / "static" / "vendor"
+VENDOR: Path = STATIC / "vendor"
 ROW = re.compile(r"^\| `([^`]+)` \|.*\| `([0-9a-f]{64})` \|$")
 
 

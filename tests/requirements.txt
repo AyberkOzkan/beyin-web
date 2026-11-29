@@ -1,0 +1,4 @@
+# Only for tests and CI.
+# beyin-web itself has no dependencies.
+selenium==4.51.0
+coverage==7.17.5

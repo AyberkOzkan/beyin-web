@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from tests.support import REPO_ROOT
 
 from beyin_web.vault.links import build_links
 from beyin_web.vault.scan import MarkdownSource
@@ -65,7 +66,7 @@ class SyntheticVaultTests(unittest.TestCase):
         self.assertFalse((self.root / "negative").exists())
 
     def test_command_line_arguments_and_refusal(self) -> None:
-        script = Path(__file__).resolve().parents[1] / "scripts" / "synthetic_vault.py"
+        script = REPO_ROOT / "scripts" / "synthetic_vault.py"
         target = self.root / "vault"
         command = [sys.executable, str(script), str(target), "--notes", "12", "--seed", "9"]
         result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=False)
