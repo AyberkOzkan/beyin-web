@@ -78,7 +78,7 @@ Arama ipuçları: yerel arama sözcük başından eşleşir; tırnaklar tam ifad
 Kısayola tıkla, tarayıcıda açılsın. Zaten açıksa ikinci tıklama yeni bir sunucu başlatmaz, çalışanı yeniden açar.
 
 - **Sağ üstteki dişli:** dil (Türkçe ya da İngilizce), imleç ve Beyin'in rehberlerine kısa yollar.
-- **İşin bitince:** dişli → **Arayüzü kapat**. Unutursan dert değil; yarım saat dokunulmazsa kendini kapatır.
+- **İşin bitince:** dişli → **Arayüzü kapat**. Unutursan dert değil; yarım saat dokunulmazsa kendini kapatır. Sunucu kapanırsa açık sayfa bunu söyler ve arayüzü yeniden nasıl açacağını anlatır.
 - **Obsidian'a geçmek:** üst çubuktaki düğme, baktığın notu ya da vault'u doğrudan Obsidian'da açar.
 - **Ajana ver:** proje ya da görev sayfasındaki düğme, durumu sohbete yapıştırılacak kısa bir metin olarak kopyalar; vault'a bir şey yazmaz.
 - **Arama ve hızlı geçiş:** üst çubuktaki kutuya tıkla, `Ctrl+K` (Mac: `⌘K`) ya da yazı yazmıyorken `/` tuşuna bas; aynı pencere açılır. Sayfa, proje ya da not adını yazıp seç; tüm sonuçlar için “tüm sonuçlarda ara” satırını kullan. Escape pencereyi kapatır; Ctrl+K açık pencereyi kapatır.

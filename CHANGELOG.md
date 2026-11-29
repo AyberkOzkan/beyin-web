@@ -2,6 +2,8 @@
 
 ## Yayımlanmamış
 
+- Sunucu kapanınca yeniden açma adımlarını gösteren bağlantı ekranı eklendi; aynı oturum geri gelirse sayfa kendiliğinden devam eder. Ekran, sunucu kapalıyken sayfa yenilendiğinde de açılır.
+
 - Testler türlerine göre klasörlere ayrıldı; `scripts/check.py` (quick / full / release) her platformda tek giriş, kapsam raporu veriyor; GitHub Actions Linux'ta üç Python sürümüyle, Windows'ta Edge'deki tarayıcı testleriyle koşuyor.
 
 - Düzeltme: sunucu meşgulken (büyük bir vault taranırken) açılan sayfa bazı stil ve betik dosyalarını yükleyemeyip yarım açılabiliyordu; Windows, aynı anda gelen bağlantıların bir kısmını reddediyordu. Bekleyen bağlantı kuyruğu büyütüldü.
