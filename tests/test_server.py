@@ -78,6 +78,32 @@ class ServerCase(unittest.TestCase):
             connection.close()
 
 
+class FaviconTests(ServerCase):
+    token_enabled = True
+
+    def test_public_favicon_get_head_and_exact_path(self) -> None:
+        expected = (ROOT / "beyin_web" / "assets" / "app-icon.png").read_bytes()
+        status, headers, body = self.request("/favicon.png")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Content-Type"], "image/png")
+        self.assertEqual(body, expected)
+        status, headers, body = self.request("/favicon.png", "HEAD")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Content-Length"], str(len(expected)))
+        self.assertEqual(headers["Content-Type"], "image/png")
+        self.assertEqual(body, b"")
+        for path in ("/favicon.png/..", "/favicon.png/../assets/app-icon.png", "/favicon.png-extra"):
+            with self.subTest(path=path):
+                self.assertNotEqual(self.request(path)[2], expected)
+
+    def test_both_html_pages_reference_the_public_favicon(self) -> None:
+        for name in ("index.html", "login.html"):
+            with self.subTest(name=name):
+                html = (self.static_dir / name).read_text(encoding="utf-8")
+                self.assertIn('href="/favicon.png"', html)
+                self.assertNotIn("data:,", html)
+
+
 class RestoredVaultTests(unittest.TestCase):
     def test_main_disables_restored_vault_without_running_beyin(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

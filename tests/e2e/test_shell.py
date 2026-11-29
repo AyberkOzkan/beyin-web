@@ -57,6 +57,64 @@ class ObsidianShellTests(PageTestCase):
         self.assertEqual(self.wait_for(".obsidian-link").get_dom_attribute("href"), obsidian_vault_uri(str(self.vault)))
 
 
+class ScrollingShellTests(PageTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        path = "knowledge/concepts/kavram-bir.md"
+        (self.vault / path).write_text(
+            "# Uzun bilgi\n\n" + "\n\n".join(f"Bilgi paragrafı {index}. " * 12 for index in range(150)),
+            encoding="utf-8",
+        )
+        self.restart_server()
+        self.open("#/bilgi/" + make_rid(path))
+        self.wait_for(".record-reader")
+        self.wait_until(lambda driver: driver.execute_script("return document.documentElement.scrollHeight > 4 * innerHeight"))
+
+    def test_topbar_stays_at_the_top_and_above_the_page(self) -> None:
+        self.driver.execute_script("window.scrollTo(0, 2000)")
+        self.wait_until(lambda driver: driver.execute_script("return scrollY >= 1999"))
+        top, covered = self.driver.execute_script("""
+            const bar = document.getElementById('topbar'), rect = bar.getBoundingClientRect();
+            return [rect.top, bar.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))];
+        """)
+        self.assertAlmostEqual(top, 0, delta=1)
+        self.assertTrue(covered)
+        self.assertEqual(self.console_errors(), [])
+
+    def test_back_to_top_visibility_scrolling_and_focus(self) -> None:
+        button = self.driver.find_element("id", "back-to-top")
+        self.assertFalse(button.is_displayed())
+        self.assertIsNotNone(button.get_dom_attribute("hidden"))
+        self.driver.execute_script("window.scrollTo(0, 2 * innerHeight)")
+        self.wait_until(lambda driver: button.is_displayed())
+        self.assertEqual(button.get_attribute("aria-label"), self.messages["shell.backToTop"])
+        button.click()
+        self.wait_until(lambda driver: driver.execute_script("return scrollY === 0") and not button.is_displayed(), timeout=2)
+        self.assertEqual(self.driver.switch_to.active_element.get_attribute("id"), "main")
+        self.assertIsNotNone(button.get_dom_attribute("hidden"))
+        self.assertEqual(self.console_errors(), [])
+
+    def test_restored_control_focus_clears_the_sticky_topbar(self) -> None:
+        self.driver.execute_script("""
+            const button = document.createElement('button');
+            button.id = 'focus-scroll-target';
+            button.textContent = 'Focus target';
+            document.querySelector('.record-reader').prepend(button);
+            button.scrollIntoView({block: 'start'});
+            window.scrollBy(0, button.getBoundingClientRect().top - 21);
+        """)
+        self.assertAlmostEqual(self.driver.execute_script(
+            "return document.getElementById('focus-scroll-target').getBoundingClientRect().top"), 21, delta=1)
+        self.driver.execute_script("document.getElementById('focus-scroll-target').focus({preventScroll: true})")
+        self.wait_until(lambda driver: driver.execute_script("""
+            const button = document.getElementById('focus-scroll-target'), rect = button.getBoundingClientRect();
+            const bar = document.getElementById('topbar').getBoundingClientRect();
+            return rect.top >= bar.bottom && button.contains(document.elementFromPoint(
+                rect.left + rect.width / 2, rect.top + rect.height / 2));
+        """))
+        self.assertEqual(self.console_errors(), [])
+
+
 class ShellTests(BrowserTestCase):
     def test_navigation(self) -> None:
         from selenium.webdriver.common.by import By

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
-import { get, post } from "../api.js";
+import { ApiError, get, post, requestHeaders, parse } from "../api.js";
 import { el, icon } from "../dom.js";
 import { t, formatDate, formatTime } from "../i18n.js";
 import { statusDot } from "./index.js";
@@ -12,6 +12,9 @@ export function vaultSwitcher({ onError = () => {} } = {}) {
   let request = 0;
   let viewMode;
   let running = false;
+  let deleteEntry;
+  let deleting = false;
+  let deleted = false;
   const entries = new Map();
   const mark = el("span", { class: "vault-mark" });
   const name = el("strong", {});
@@ -28,8 +31,14 @@ export function vaultSwitcher({ onError = () => {} } = {}) {
   const backupText = el("span", {}, t("backup.now"));
   const backupButton = el("button", { type: "button", class: "vault-backup-button", onclick: create },
     icon("shield-check"), backupText);
+  const uploadText = el("span", {}, t("backup.upload"));
+  const uploadButton = el("button", { type: "button", class: "vault-upload-button", onclick: () => fileInput.click() },
+    icon("upload"), uploadText);
+  const fileInput = el("input", { type: "file", accept: ".zip,application/zip", hidden: true, onchange: upload });
+  const limit = el("small", { class: "vault-backup-limit", hidden: true }, t("backup.limit"));
+  const toolbar = el("div", { class: "vault-backup-toolbar" }, backupButton, uploadButton, age);
   const actions = el("div", { class: "vault-backup-actions" },
-    el("div", { class: "vault-backup-toolbar" }, backupButton, age), result);
+    toolbar, fileInput, limit, result);
   const popup = el("div", { id: "vault-switcher-popover", class: "vault-popover", popover: "auto", role: "dialog",
     "aria-label": t("backup.switch.label") }, viewDate, rows, allBackups, actions);
   const triggerLabel = el("span", {}, t("backup.switch.button"));
@@ -39,6 +48,23 @@ export function vaultSwitcher({ onError = () => {} } = {}) {
   const root = el("div", { class: "vault-switcher" },
     el("p", { class: "vault-name" }, mark, name),
     el("div", { class: "vault-summary" }, records, el("p", { class: "vault-scan" }, scan, scanDate)), trigger, popup);
+  const deleteBody = el("p", {});
+  const deleteError = el("small", { role: "alert", class: "first-run-error", hidden: true });
+  const cancelDelete = el("button", { type: "button", class: "button backup-delete-cancel", onclick: () => deleteDialog.close() }, t("backup.delete.cancel"));
+  const confirmDelete = el("button", { type: "button", class: "button backup-delete-confirm", onclick: removeBackup }, t("backup.delete.confirm"));
+  const deleteDialog = el("dialog", { id: "backup-delete-dialog", class: "backup-delete-dialog",
+    "aria-labelledby": "backup-delete-title", "aria-describedby": "backup-delete-body" },
+    el("h2", { id: "backup-delete-title" }, t("backup.delete.title")), deleteBody, deleteError,
+    el("div", { class: "first-run-actions" }, cancelDelete, confirmDelete));
+  deleteBody.id = "backup-delete-body";
+  root.append(deleteDialog);
+  deleteDialog.addEventListener("cancel", event => { if (deleting) event.preventDefault(); });
+  deleteDialog.addEventListener("close", () => {
+    if (!deleted && deleteEntry?.deleteButton?.isConnected) {
+      if (!popup.matches(":popover-open")) popup.showPopover();
+      deleteEntry.deleteButton.focus();
+    } else trigger.focus();
+  });
   popup.addEventListener("toggle", () => {
     trigger.setAttribute("aria-expanded", String(popup.matches(":popover-open")));
   });
@@ -58,6 +84,21 @@ export function vaultSwitcher({ onError = () => {} } = {}) {
     const label = backupAge();
     text(age, label == null ? t("backup.last.none") : t("backup.last", { age: label }));
     text(triggerLabel, label == null ? t("backup.switch.button") : t("backup.switch.buttonAge", { age: label }));
+  }
+
+  function updateControls() {
+    const full = listing != null && listing.items.length >= listing.limit;
+    backupButton.disabled = uploadButton.disabled = running || full;
+    limit.hidden = !full;
+    if (pulse?.read_only || pulse?.backup_view) uploadButton.remove();
+    else if (!toolbar.contains(uploadButton)) toolbar.insertBefore(uploadButton, age);
+  }
+
+  function errorText(error) {
+    if (error.code === "backup_limit") return t("backup.limit");
+    const code = ["backup_busy", "backup_exists", "backup_invalid", "backup_too_large", "backup_unsafe",
+      "backup_in_use", "backup_minimum", "not_found", "read_only"].includes(error.code) ? error.code : "backup_failed";
+    return t(`backup.error.${code}`);
   }
 
   function renderRows() {
@@ -87,6 +128,17 @@ export function vaultSwitcher({ onError = () => {} } = {}) {
       if (row.current) entry.button.setAttribute("aria-current", "true");
       else entry.button.removeAttribute("aria-current");
       entry.button.disabled = row.current || entry.busy;
+      if (row.kind !== "home" && !row.current && !pulse?.backup_view && !pulse?.read_only) {
+        if (!entry.deleteButton) {
+          entry.deleteButton = el("button", { type: "button", class: "vault-delete-button", onclick: () => askDelete(entry) }, icon("trash-2"));
+        }
+        const minimum = (listing?.items.length ?? 0) <= 2;
+        const label = minimum ? t("backup.delete.minimum") : t("backup.delete.label", { label: entry.label.textContent });
+        entry.deleteButton.setAttribute("aria-disabled", String(minimum));
+        entry.deleteButton.setAttribute("aria-label", label);
+        entry.deleteButton.title = label;
+        if (!entry.root.contains(entry.deleteButton)) entry.root.insertBefore(entry.deleteButton, entry.error);
+      } else entry.deleteButton?.remove();
       const container = index <= 3 ? rows : remainingRows;
       const position = index <= 3 ? index : index - 4;
       if (container.children[position] !== entry.root) container.insertBefore(entry.root, container.children[position] ?? null);
@@ -95,6 +147,86 @@ export function vaultSwitcher({ onError = () => {} } = {}) {
       if (!active.has(key)) { entry.root.remove(); entries.delete(key); }
     }
     updateAge();
+    updateControls();
+  }
+
+  function askDelete(entry) {
+    if ((listing?.items.length ?? 0) <= 2 || pulse?.backup_view || pulse?.read_only || entry.row.current) return;
+    deleteEntry = entry;
+    deleted = false;
+    deleteError.hidden = true;
+    text(deleteBody, t("backup.delete.body", { label: entry.label.textContent }));
+    deleteDialog.showModal();
+    cancelDelete.focus();
+  }
+
+  async function removeBackup() {
+    if (deleting) return;
+    deleting = cancelDelete.disabled = confirmDelete.disabled = true;
+    deleteError.hidden = true;
+    try {
+      await post(`/api/v1/backups/${encodeURIComponent(deleteEntry.row.id)}/delete`);
+      deleted = true;
+      await refresh();
+      deleteDialog.close();
+      result.setAttribute("role", "status");
+      text(result, t("backup.deleted"));
+      result.hidden = false;
+    } catch (error) {
+      text(deleteError, errorText(error));
+      deleteError.hidden = false;
+      onError(error);
+    } finally {
+      deleting = cancelDelete.disabled = confirmDelete.disabled = false;
+    }
+  }
+
+  function sendUpload(file) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/v1/backups/upload");
+      for (const [name, value] of Object.entries(requestHeaders({
+        "Content-Type": "application/zip", "X-Beyin-Web": "1", "X-Beyin-Web-File": encodeURIComponent(file.name),
+      }))) xhr.setRequestHeader(name, value);
+      xhr.upload.onprogress = event => {
+        if (event.lengthComputable) text(uploadText, t("backup.uploading", { percent: Math.round(event.loaded / event.total * 100) }));
+      };
+      xhr.onload = () => {
+        parse({ status: xhr.status, ok: xhr.status >= 200 && xhr.status < 300,
+          json: async () => JSON.parse(xhr.responseText) }).then(resolve, reject);
+      };
+      xhr.onerror = xhr.onabort = xhr.ontimeout = () => reject(new ApiError("backup_failed", "backup_failed"));
+      xhr.send(file);
+    });
+  }
+
+  async function upload() {
+    const file = fileInput.files?.[0];
+    fileInput.value = "";
+    if (!file || running || pulse?.backup_view || pulse?.read_only) return;
+    result.hidden = true;
+    try {
+      if (!/\.zip$/i.test(file.name)) throw new ApiError("backup_invalid", "backup_invalid");
+      if (file.size > 2 * 1024 * 1024 * 1024) throw new ApiError("backup_too_large", "backup_too_large");
+      running = true;
+      updateControls();
+      uploadButton.setAttribute("aria-busy", "true");
+      text(uploadText, t("backup.uploading", { percent: 0 }));
+      const item = await sendUpload(file);
+      await refresh();
+      text(result, t("backup.uploaded", { label: `${item.vault_name || item.file} · ${formatDate(item.created_at)}` }));
+      result.setAttribute("role", "status");
+    } catch (error) {
+      text(result, errorText(error));
+      result.setAttribute("role", "alert");
+      onError(error);
+    } finally {
+      running = false;
+      uploadButton.removeAttribute("aria-busy");
+      text(uploadText, t("backup.upload"));
+      updateControls();
+      result.hidden = false;
+    }
   }
 
   async function refresh() {
@@ -135,7 +267,7 @@ export function vaultSwitcher({ onError = () => {} } = {}) {
   async function create() {
     if (running || pulse?.backup_view) return;
     running = true;
-    backupButton.disabled = true;
+    updateControls();
     backupButton.setAttribute("aria-busy", "true");
     text(backupText, t("backup.running"));
     result.hidden = true;
@@ -146,11 +278,11 @@ export function vaultSwitcher({ onError = () => {} } = {}) {
       text(result, t("backup.done"));
     } catch (error) {
       result.setAttribute("role", "alert");
-      text(result, t(error.code === "backup_busy" ? "backup.error.backup_busy" : "backup.error.backup_failed"));
+      text(result, errorText(error));
       onError(error);
     } finally {
       running = false;
-      backupButton.disabled = false;
+      updateControls();
       backupButton.removeAttribute("aria-busy");
       text(backupText, t("backup.now"));
       result.hidden = false;

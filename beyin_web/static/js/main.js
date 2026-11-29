@@ -32,6 +32,7 @@ let jump;
 let vaultCard;
 let backupView;
 let backupBanner;
+let updateBackToTop = () => {};
 const navigation = [
   ["home", "#/", "house"], ["projects", "#/projeler", "folder-kanban"], ["goals", "#/hedefler", "target"],
   ["knowledge", "#/bilgi", "book-open"], ["journal", "#/gunlukler", "calendar-days"],
@@ -84,6 +85,7 @@ function route() {
   currentPage?.destroy();
   currentPage = pages[page] || placeholder;
   currentPage.render(main, { ...params, page });
+  updateBackToTop();
   doodles?.update(page);
   document.title = t("shell.documentTitle", { page: t(`page.${page}.title`) });
   document.querySelectorAll(".nav-link").forEach(link => {
@@ -237,6 +239,32 @@ function buildShell(pulse) {
         statusDot("active", t("shell.local")), t("shell.local")),
     el("button", { type: "button", class: "icon-button settings-button", "aria-haspopup": "dialog", "aria-label": t("shell.settings"),
       title: t("shell.settings"), onclick: settings.open }, icon("settings"))));
+  const main = document.getElementById("main");
+  if (!main.hasAttribute("tabindex")) main.setAttribute("tabindex", "-1");
+  main.addEventListener("focusin", event => {
+    const target = event.target;
+    if (!(target instanceof Element) || target === main || target.closest("dialog")) return;
+    const rect = target.getBoundingClientRect();
+    const bottom = document.getElementById("topbar").getBoundingClientRect().bottom;
+    // Restoring focus after a dialog must also clear the sticky bar.
+    if (rect.top < bottom && rect.bottom > 0) window.scrollBy(0, rect.top - bottom - 8);
+  });
+  const backToTop = el("button", { id: "back-to-top", class: "back-to-top", type: "button", hidden: true,
+    "aria-label": t("shell.backToTop"), title: t("shell.backToTop"), onclick: () => {
+      window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      main.focus({ preventScroll: true });
+    } }, icon("arrow-up"));
+  document.getElementById("shell").append(backToTop);
+  let scrollFrame = null;
+  updateBackToTop = () => {
+    if (scrollFrame !== null) return;
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = null;
+      backToTop.hidden = window.scrollY <= window.innerHeight;
+    });
+  };
+  window.addEventListener("scroll", updateBackToTop, { passive: true });
+  window.addEventListener("resize", updateBackToTop);
   vaultCard = vaultSwitcher({});
   document.getElementById("vault-status").replaceChildren(vaultCard.root,
     el("small", { id: "vault-pulse-error", role: "alert", hidden: true }, t("shell.pulseError")));

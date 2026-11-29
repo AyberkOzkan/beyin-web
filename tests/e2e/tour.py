@@ -295,7 +295,9 @@ try {
     }
     const r=e.getBoundingClientRect();
     if(r.top<0||r.left<0||r.bottom>innerHeight||r.right>innerWidth)e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});
-    const issue=covered(e);
+    let issue=covered(e);
+    // A sticky bar covers whatever scrolls under it; a reader scrolls first, so centre the element and look again.
+    if(issue){e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});issue=covered(e);}
     if(issue)out.push(row(e,issue));
   }
 }finally{restore();}
@@ -616,6 +618,9 @@ def run_tour(driver: Any, base_url: str, language: str, width: int, height: int,
     driver._tour_family = ""
     driver.set_script_timeout(7)
     driver.set_window_size(width, height)
+    # A page left by the previous test may still be loading from its stopped server; leave it before
+    # clearing the log, or its refused requests land in this tour's console findings.
+    driver.get("about:blank")
     driver.get_log("browser")
     driver.get(base_url + "/")
     # The server supplies the language; a previous tour's persisted choice must not win.

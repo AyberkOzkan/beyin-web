@@ -27,7 +27,7 @@ for (const type of ["pointerdown", "pointermove", "keydown", "wheel", "touchstar
   globalThis.document?.addEventListener(type, () => { lastInput = Date.now(); }, { capture: true, passive: true });
 }
 
-function requestHeaders(headers) {
+export function requestHeaders(headers) {
   if (apiKey) headers = { ...headers, "X-Beyin-Web-Key": apiKey };
   return Date.now() - lastInput > INPUT_WINDOW ? { ...headers, "X-Beyin-Web-Background": "1" } : headers;
 }
@@ -67,7 +67,8 @@ export async function get(path, params = {}) {
   return data;
 }
 
-async function parse(response) {
+export async function parse(response) {
+  if (response.status === 204 && response.ok) return null;
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     if (response.status === 401 && globalThis.document) {

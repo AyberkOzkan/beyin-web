@@ -6,6 +6,7 @@ import errno
 import hashlib
 import http.client
 import http.cookiejar
+import io
 import json
 import os
 import stat
@@ -26,7 +27,8 @@ from unittest.mock import patch
 from beyin_web import __version__
 from beyin_web.__main__ import bind_server, main, parse_args
 from beyin_web.backup import (
-    EXTRACTED_MARKER, MANIFEST, create_backup, default_backup_dir, extract_backup,
+    EXTRACTED_MARKER, MANIFEST, MAX_UPLOAD, create_backup, default_backup_dir, delete_backup, extract_backup,
+    import_backup,
     extracted_dir, first_run_info, first_run_pending, list_backups, open_backup, restore_backup, verify_backup,
 )
 from beyin_web.config import Settings, load_settings
@@ -53,6 +55,168 @@ class BackupCase(unittest.TestCase):
 
     def create(self, **kwargs: object):
         return create_backup(self.vault, self.target, now=self.now, beyin_version="1.2.3", **kwargs)
+
+    def test_five_backup_limit_preserves_files_and_lists_legacy_six(self) -> None:
+        self.target.mkdir()
+        for index in range(4):
+            (self.target / f"old-{index}.zip").write_bytes(b"legacy")
+        self.create()
+        before = {path.name: path.read_bytes() for path in self.target.iterdir()}
+        with self.assertRaisesRegex(RuntimeError, "^backup_limit$"):
+            self.create()
+        self.assertEqual({path.name: path.read_bytes() for path in self.target.iterdir()}, before)
+        (self.target / "old-six.zip").write_bytes(b"legacy")
+        self.assertEqual(len(list_backups(self.target)), 6)
+
+    def test_cli_limit_exits_one_in_both_languages_without_starting_server(self) -> None:
+        self.target.mkdir()
+        for index in range(5):
+            (self.target / f"old-{index}.zip").write_bytes(b"legacy")
+        for language, message in (("tr", "En fazla 5 yedek"), ("en", "At most 5 backups")):
+            with self.subTest(language=language), \
+                    patch("beyin_web.__main__.config_directory", return_value=self.root / "config"), \
+                    patch("beyin_web.__main__.bind_server") as bind, \
+                    patch("beyin_web.__main__.notify") as notify:
+                code = main(["--vault", str(self.vault), "--backup", "--backup-dir", str(self.target), "--lang", language])
+                self.assertEqual(code, 1)
+                self.assertIn(message, notify.call_args.args[0])
+                self.assertIn(str(self.target.resolve()), notify.call_args.args[0])
+                bind.assert_not_called()
+
+    def test_import_round_trip_manifest_name_checksum_and_duplicate(self) -> None:
+        original = self.create()
+        raw = (self.target / original.file).read_bytes()
+        target = self.root / "imported"
+        imported = import_backup(target, io.BytesIO(raw), len(raw), now=self.now + timedelta(days=1))
+        self.assertEqual(imported.file, original.file)
+        self.assertEqual(imported.vault_name, original.vault_name)
+        self.assertEqual(imported.created_at, original.created_at)
+        self.assertEqual(imported.counts, original.counts)
+        self.assertEqual(list_backups(target), [imported])
+        self.assertTrue(verify_backup(target / imported.file))
+        before = {path.name: path.read_bytes() for path in target.iterdir()}
+        with self.assertRaisesRegex(RuntimeError, "^backup_exists$"):
+            import_backup(target, io.BytesIO(raw), len(raw), now=self.now)
+        self.assertEqual({path.name: path.read_bytes() for path in target.iterdir()}, before)
+
+    def test_import_invalid_unsafe_and_short_stream_leave_no_files(self) -> None:
+        for names, manifest, expected in (
+            (("note.md",), None, "not_a_backup"),
+            (("../x",), {"schema": 1}, "unsafe_entry"),
+            (("note.md",), [], "not_a_backup"),
+            (("note.md",), {"schema": 2}, "not_a_backup"),
+        ):
+            with self.subTest(expected=expected, manifest=manifest):
+                stream = io.BytesIO()
+                with zipfile.ZipFile(stream, "w") as archive:
+                    for name in names:
+                        archive.writestr(name, "test")
+                    if manifest is not None:
+                        archive.writestr(MANIFEST, json.dumps(manifest))
+                raw = stream.getvalue()
+                with self.assertRaisesRegex(ValueError, f"^{expected}$"):
+                    import_backup(self.target, io.BytesIO(raw), len(raw), now=self.now)
+                self.assertEqual(list(self.target.iterdir()), [])
+        with self.assertRaisesRegex(ValueError, "^bad_request$"):
+            import_backup(self.target, io.BytesIO(b"short"), 100, now=self.now)
+        self.assertEqual(list(self.target.iterdir()), [])
+        class TimedOutStream:
+            def read(self, length: int) -> bytes:
+                raise TimeoutError()
+        with self.assertRaises(TimeoutError):
+            import_backup(self.target, TimedOutStream(), 10, now=self.now)
+        self.assertEqual(list(self.target.iterdir()), [])
+
+    def test_import_limit_does_not_read_stream(self) -> None:
+        self.target.mkdir()
+        for index in range(5):
+            (self.target / f"old-{index}.zip").write_bytes(b"legacy")
+        stream = io.BytesIO(b"unread")
+        with self.assertRaisesRegex(RuntimeError, "^backup_limit$"):
+            import_backup(self.target, stream, 6, now=self.now)
+        self.assertEqual(stream.tell(), 0)
+        self.assertEqual(len(list(self.target.iterdir())), 5)
+
+    def test_import_refuses_a_backup_dir_inside_the_vault_without_reading(self) -> None:
+        inside = self.vault / "yedekler"
+        stream = io.BytesIO(b"unread")
+        with self.assertRaisesRegex(ValueError, "^backup_dir_inside_vault$"):
+            import_backup(inside, stream, 6, now=self.now, vault=self.vault)
+        self.assertEqual(stream.tell(), 0)
+        self.assertFalse(inside.exists())
+
+    def test_import_sanitises_manifest_name_and_uses_now_for_invalid_date(self) -> None:
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, "w") as archive:
+            archive.writestr(MANIFEST, json.dumps({"schema": 1, "vault_name": "../a/b", "created_at": "invalid"}))
+        raw = stream.getvalue()
+        item = import_backup(self.target, io.BytesIO(raw), len(raw), now=self.now)
+        self.assertEqual(item.file, "_a_b-20261127-193000.zip")
+        self.assertTrue((self.target / item.file).resolve().is_relative_to(self.target.resolve()))
+        self.assertEqual(list(self.root.glob("*.zip")), [])
+
+    def test_delete_removes_archive_checksum_and_marked_copy_only(self) -> None:
+        first = self.create()
+        second = self.create()
+        others = [self.create(), self.create()]
+        settings = Settings(vault=self.vault, config_dir=self.root / "config", backup_dir=self.target)
+        data = self.root / "data"
+        with patch("beyin_web.backup.data_directory", return_value=data), \
+                patch("beyin_web.backup.running.find_running", return_value=None):
+            destination = extract_backup(self.target / first.file, extracted_dir(first.id))
+            other = extract_backup(self.target / second.file, extracted_dir(second.id))
+            delete_backup(settings, first.id)
+            self.assertFalse(destination.exists())
+            self.assertFalse((self.target / first.file).exists())
+            self.assertFalse((self.target / (first.file + ".sha256")).exists())
+            self.assertTrue(other.is_dir())
+            self.assertTrue(verify_backup(self.target / second.file))
+            with self.assertRaises(LookupError):
+                delete_backup(settings, first.id)
+            (other / EXTRACTED_MARKER).unlink()
+            delete_backup(settings, second.id)
+            self.assertTrue(other.is_dir())
+            self.assertEqual(len(list_backups(self.target)), 2)
+            for item in others:
+                self.assertTrue(verify_backup(self.target / item.file))
+
+    def test_delete_preserves_a_minimum_of_two_backups(self) -> None:
+        first = self.create()
+        second = self.create()
+        settings = Settings(vault=self.vault, config_dir=self.root / "config", backup_dir=self.target)
+        before = {path.name: path.read_bytes() for path in self.target.iterdir()}
+        with patch("beyin_web.backup.running.find_running") as running:
+            for item in (first, second):
+                with self.assertRaisesRegex(RuntimeError, "^backup_minimum$"):
+                    delete_backup(settings, item.id)
+            running.assert_not_called()
+        self.assertEqual({path.name: path.read_bytes() for path in self.target.iterdir()}, before)
+        with self.assertRaises(LookupError):
+            delete_backup(settings, "0" * 12)
+        third = self.create()
+        with patch("beyin_web.backup.data_directory", return_value=self.root / "data"), \
+                patch("beyin_web.backup.running.find_running", return_value=None):
+            delete_backup(settings, third.id)
+        self.assertEqual({item.id for item in list_backups(self.target)}, {first.id, second.id})
+        self.assertEqual({path.name: path.read_bytes() for path in self.target.iterdir()}, before)
+
+    def test_delete_in_use_and_unsafe_destination_change_nothing(self) -> None:
+        item = self.create()
+        self.create()
+        self.create()
+        settings = Settings(vault=self.vault, config_dir=self.root / "config", backup_dir=self.target)
+        with patch("beyin_web.backup.data_directory", return_value=self.root / "data"):
+            destination = extract_backup(self.target / item.file, extracted_dir(item.id))
+            with patch("beyin_web.backup.running.find_running", return_value=7374):
+                with self.assertRaisesRegex(RuntimeError, "^backup_in_use$"):
+                    delete_backup(settings, item.id)
+            self.assertTrue(destination.is_dir())
+            self.assertTrue(verify_backup(self.target / item.file))
+            with patch("beyin_web.backup.extracted_dir", return_value=self.root / "outside"):
+                with self.assertRaisesRegex(ValueError, "^unsafe_destination$"):
+                    delete_backup(settings, item.id)
+            self.assertTrue(destination.is_dir())
+            self.assertTrue(verify_backup(self.target / item.file))
 
     def test_restore_uses_new_vaults_and_preserves_existing_files(self) -> None:
         settings = Settings(vault=self.vault, config_dir=self.root / "config", backup_dir=self.target)
@@ -655,6 +819,169 @@ class BackupAPICase(unittest.TestCase):
         raw = response.read()
         return response.status, json.loads(raw) if raw else None
 
+    def upload_request(self, raw: bytes | None, *, changes: dict[str, str | None] | None = None,
+                       length: int | None = None, authenticated: bool = True):
+        port = self.server.server_port
+        headers = {
+            "Origin": f"http://127.0.0.1:{port}", "Content-Type": "application/zip", "X-Beyin-Web": "1",
+            "X-Beyin-Web-File": "desktop%20backup.zip", "Content-Length": str(length if length is not None else len(raw or b"")),
+        }
+        if authenticated:
+            headers["Cookie"] = f"bw_session_{port}={self.server.session}"
+            headers["X-Beyin-Web-Key"] = self.server.api_key
+        for name, value in (changes or {}).items():
+            if value is None:
+                headers.pop(name, None)
+            else:
+                headers[name] = value
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        self.addCleanup(connection.close)
+        connection.putrequest("POST", "/api/v1/backups/upload")
+        for name, value in headers.items():
+            connection.putheader(name, value)
+        connection.endheaders()
+        if raw is not None:
+            connection.send(raw)
+        response = connection.getresponse()
+        return response.status, json.loads(response.read()), dict(response.getheaders())
+
+    def test_create_limit_and_legacy_listing(self) -> None:
+        self.target.mkdir()
+        for index in range(6):
+            (self.target / f"old-{index}.zip").write_bytes(b"legacy")
+        self.start_server()
+        status, payload = self.request("GET")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["limit"], 5)
+        self.assertEqual(len(payload["items"]), 6)
+        status, payload = self.request("POST", {})
+        self.assertEqual((status, payload["error"]["code"]), (409, "backup_limit"))
+        self.assertEqual(len(list(self.target.iterdir())), 6)
+
+    def test_upload_accepts_zip_with_session_key_and_keeps_json_writes(self) -> None:
+        self.settings = replace(self.settings, token_enabled=True, token="test-upload-token")
+        self.start_server()
+        source = self.root / "from-work"
+        item = create_backup(self.vault, source, now=datetime.now(timezone.utc), beyin_version=None)
+        raw = (source / item.file).read_bytes()
+        status, payload, _ = self.upload_request(raw)
+        self.assertEqual(status, 201)
+        self.assertEqual(payload["file"], item.file)
+        self.assertTrue(verify_backup(self.target / payload["file"]))
+        self.assertEqual(len(list_backups(self.target)), 1)
+        status, payload, _ = self.upload_request(raw)
+        self.assertEqual((status, payload["error"]["code"]), (409, "backup_exists"))
+        self.server.settings = replace(self.server.settings, token_enabled=False)
+        self.assertEqual(self.request("POST", {})[0], 201)
+
+    def test_upload_early_refusals_do_not_wait_for_the_body(self) -> None:
+        self.settings = replace(self.settings, token_enabled=True, token="test-upload-token")
+        self.start_server()
+        for changes, status, code in (
+            ({"Content-Type": "application/json"}, 403, "forbidden_origin"),
+            ({"Origin": None}, 403, "forbidden_origin"),
+            ({"X-Beyin-Web": None}, 403, "forbidden_origin"),
+            ({"X-Beyin-Web-Key": None}, 401, "unauthorized"),
+            ({"Cookie": None}, 401, "unauthorized"),
+            ({"Content-Length": str(MAX_UPLOAD + 1)}, 413, "backup_too_large"),
+            ({"Content-Length": None}, 400, "bad_request"),
+            ({"Content-Length": "-1"}, 400, "bad_request"),
+            ({"Transfer-Encoding": "chunked"}, 400, "bad_request"),
+            ({"X-Beyin-Web-File": "desktop.txt"}, 400, "bad_request"),
+            ({"X-Beyin-Web-File": "%FF.zip"}, 400, "bad_request"),
+            ({"X-Beyin-Web-File": "x" * 252 + ".zip"}, 400, "bad_request"),
+        ):
+            with self.subTest(changes=changes):
+                actual, payload, headers = self.upload_request(None, length=100, changes=changes)
+                self.assertEqual((actual, payload["error"]["code"]), (status, code))
+                self.assertEqual(headers["Connection"], "close")
+        self.assertFalse(self.target.exists())
+
+    def test_upload_read_only_view_limit_and_busy_refuse_unread_body(self) -> None:
+        self.start_server(read_only=True)
+        status, payload, _ = self.upload_request(None, length=100)
+        self.assertEqual((status, payload["error"]["code"]), (403, "read_only"))
+        self.server.settings = replace(self.server.settings, read_only=False, backup_view={"label": "Work"})
+        status, payload, _ = self.upload_request(None, length=100)
+        self.assertEqual((status, payload["error"]["code"]), (403, "read_only"))
+        self.server.settings = replace(self.server.settings, backup_view=None)
+        with patch("beyin_web.http.backups.import_backup", side_effect=RuntimeError("backup_busy")):
+            status, payload, _ = self.upload_request(None, length=100)
+        self.assertEqual((status, payload["error"]["code"]), (409, "backup_busy"))
+        self.target.mkdir()
+        for index in range(5):
+            (self.target / f"old-{index}.zip").write_bytes(b"legacy")
+        status, payload, headers = self.upload_request(None, length=100)
+        self.assertEqual((status, payload["error"]["code"]), (409, "backup_limit"))
+        self.assertEqual(headers["Connection"], "close")
+
+    def test_upload_invalid_archive_and_unsafe_archive_mapping(self) -> None:
+        self.start_server()
+        for names, expected in ((("note.md",), "backup_invalid"), (("../x",), "backup_unsafe")):
+            stream = io.BytesIO()
+            with zipfile.ZipFile(stream, "w") as archive:
+                for name in names:
+                    archive.writestr(name, "test")
+            status, payload, _ = self.upload_request(stream.getvalue())
+            self.assertEqual((status, payload["error"]["code"]), (422, expected))
+        status, payload, _ = self.upload_request(b"broken zip")
+        self.assertEqual((status, payload["error"]["code"]), (422, "backup_invalid"))
+        self.assertEqual(list(self.target.iterdir()), [])
+
+    def test_delete_http_success_unknown_read_only_and_json_validation(self) -> None:
+        self.start_server()
+        status, item = self.request("POST", {})
+        self.assertEqual(status, 201)
+        self.assertEqual(self.request("POST", {})[0], 201)
+        self.assertEqual(self.request("POST", {})[0], 201)
+        path = f'/api/v1/backups/{item["id"]}/delete'
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=2)
+        self.addCleanup(connection.close)
+        connection.request("POST", path, body=b"not-json", headers={
+            "Content-Type": "application/json", "X-Beyin-Web": "1",
+            "Origin": f"http://127.0.0.1:{self.server.server_port}",
+        })
+        response = connection.getresponse()
+        self.assertEqual(response.status, 400)
+        self.assertEqual(json.loads(response.read())["error"]["code"], "bad_request")
+        self.assertEqual(self.request("POST", [], path=path)[0], 400)
+        self.assertEqual(self.request("POST", {"unexpected": True}, path=path)[0], 400)
+        self.server.settings = replace(self.server.settings, read_only=True)
+        self.assertEqual(self.request("POST", {}, path=path)[0], 403)
+        self.server.settings = replace(self.server.settings, read_only=False, backup_view={"label": "Work"})
+        self.assertEqual(self.request("POST", {}, path=path)[0], 403)
+        self.server.settings = replace(self.server.settings, backup_view=None)
+        with patch("beyin_web.backup.data_directory", return_value=self.root / "data"), \
+                patch("beyin_web.backup.running.find_running", return_value=None):
+            self.assertEqual(self.request("POST", {}, path=path), (204, None))
+        self.assertFalse((self.target / item["file"]).exists())
+        self.assertEqual(self.request("POST", {}, path=path)[0], 404)
+        self.assertEqual(self.request("POST", {}, path="/api/v1/backups/invalid/delete")[0], 404)
+
+    def test_delete_http_preserves_two_backups(self) -> None:
+        self.start_server()
+        items = []
+        for _ in range(2):
+            status, item = self.request("POST", {})
+            self.assertEqual(status, 201)
+            items.append(item)
+        before = {path.name: path.read_bytes() for path in self.target.iterdir()}
+        with patch("beyin_web.backup.running.find_running") as running:
+            for item in items:
+                status, payload = self.request("POST", {}, path=f'/api/v1/backups/{item["id"]}/delete')
+                self.assertEqual((status, payload["error"]["code"]), (409, "backup_minimum"))
+            running.assert_not_called()
+        self.assertEqual({path.name: path.read_bytes() for path in self.target.iterdir()}, before)
+
+    def test_delete_http_busy_and_unsafe_error_mapping(self) -> None:
+        self.start_server()
+        for error, status, code in ((RuntimeError("backup_in_use"), 409, "backup_in_use"),
+                                    (RuntimeError("backup_minimum"), 409, "backup_minimum"),
+                                    (ValueError("unsafe_destination"), 500, "backup_failed")):
+            with patch("beyin_web.http.backups.delete_backup", side_effect=error):
+                actual, payload = self.request("POST", {}, path="/api/v1/backups/012345abcdef/delete")
+                self.assertEqual((actual, payload["error"]["code"]), (status, code))
+
     def test_first_run_pulse_dismiss_and_restore(self) -> None:
         self.start_server()
         pulse_path = "/api/v1/pulse"
@@ -707,7 +1034,7 @@ class BackupAPICase(unittest.TestCase):
         self.start_server()
         status, payload = self.request("GET")
         self.assertEqual(status, 200)
-        self.assertEqual(payload, {"dir": str(self.target.resolve()), "items": [], "last": None})
+        self.assertEqual(payload, {"dir": str(self.target.resolve()), "items": [], "last": None, "limit": 5})
         status, created = self.request("POST", {})
         self.assertEqual(status, 201)
         status, payload = self.request("GET")

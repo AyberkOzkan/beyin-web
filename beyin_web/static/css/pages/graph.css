@@ -3,6 +3,7 @@
 /* Styles of the graph page and of the components introduced with it. */
 /* The canvas owns a fixed drawing surface; the details panel can grow independently. */
 .graph-page { min-width: 0; }
+.shell:has(.graph-page) .back-to-top { bottom: 80px; }
 .graph-filters { padding: 16px; margin-bottom: 16px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-card); align-items: flex-end; }
 .graph-search { position: relative; flex: 1 1 200px; min-width: 160px; }
 .graph-search .graph-select { max-width: none; }

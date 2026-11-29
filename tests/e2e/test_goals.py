@@ -235,7 +235,10 @@ class GoalsTests(GoalsCase):
         self.wait_until(lambda driver: len(self.all("#goals-habits tbody tr")) == 3)
         self.assertEqual(self.read("erken-uyumak.md"), goals.habit_document("Erken uyumak"))
         self.assertEqual(self.all("#goals-habits form"), [])
-        self.wait_for('[data-add="year"]').click()
+        add = self.wait_for('[data-add="year"]')
+        # The page is scrolled; the button may sit under the sticky top bar, where a reader would scroll first.
+        self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'})", add)
+        add.click()
         self.wait_for('[data-month="next"]').click()
         self.wait_until(lambda driver: self.text(".goals-month-label") == "Ocak 2026")
         self.ready()

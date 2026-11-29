@@ -25,7 +25,9 @@ def valid_host(hosts: Sequence[str], port: int) -> bool:
     }
 
 
-def valid_write(headers: Mapping[str, Sequence[str]], port: int) -> bool:
+def valid_write(
+    headers: Mapping[str, Sequence[str]], port: int, content_type: str = "application/json",
+) -> bool:
     """A write must come from this page's own script, not from a form or another site.
 
     Browsers attach Origin to every POST; a form cannot send JSON or a custom header, and
@@ -35,7 +37,7 @@ def valid_write(headers: Mapping[str, Sequence[str]], port: int) -> bool:
     types = headers.get("Content-Type", ())
     return (
         len(origins) == 1 and origins[0] in {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
-        and len(types) == 1 and types[0].split(";", 1)[0].strip().lower() == "application/json"
+        and len(types) == 1 and types[0].split(";", 1)[0].strip().lower() == content_type
         and list(headers.get("X-Beyin-Web", ())) == ["1"]
     )
 

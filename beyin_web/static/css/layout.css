@@ -26,7 +26,12 @@
 #vault-records { flex: none; white-space: nowrap; }
 .vault-popover { position: fixed; inset: auto; left: calc(var(--sidebar-width) + 12px); bottom: 16px; width: 420px; max-width: calc(100vw - var(--sidebar-width) - 24px); max-height: calc(100vh - 32px); box-sizing: border-box; overflow: auto; margin: 0; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); color: var(--ink); font-size: 13px; }
 .vault-switch { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); display: grid; gap: 2px; }
-.vault-switch-row { min-width: 0; }
+.vault-switch-row { min-width: 0; display: flex; flex-wrap: wrap; }
+.vault-switch-row > button:first-child { flex: 1; min-width: 0; }
+.vault-switch-row > .vault-switch-error { flex-basis: 100%; }
+.vault-switch-row > .vault-delete-button { width: 28px; height: 28px; padding: 6px; flex: none; border: 0; color: var(--muted); }
+.vault-switch-row > .vault-delete-button:hover { color: var(--ink); }
+.vault-switch-row > .vault-delete-button[aria-disabled="true"] { color: color-mix(in srgb, var(--ink-soft) 45%, var(--card)); cursor: not-allowed; }
 .vault-switch button, .vault-backup-button { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font-size: 13px; line-height: 20px; }
 .vault-switch button { height: 28px; box-sizing: border-box; }
 .vault-switch button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -36,7 +41,13 @@
 .vault-switch-error, .vault-backup-result { display: block; margin-top: 4px; }
 .vault-switch-error, .vault-backup-result[role="alert"], #vault-pulse-error { color: var(--ink); }
 .vault-backup-actions { margin-top: 10px; }
-.vault-backup-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; white-space: nowrap; }
+.vault-backup-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; white-space: nowrap; }
+.vault-upload-button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font-size: 13px; line-height: 20px; }
+.vault-upload-button svg { width: 16px; height: 16px; flex: none; }
+.vault-upload-button:not(:disabled):hover { background: var(--line); }
+.vault-backup-limit { display: block; margin-top: 6px; }
+.vault-upload-button[hidden], .vault-delete-button[hidden], .vault-backup-limit[hidden] { display: none; }
+.backup-delete-dialog .backup-delete-confirm { background: var(--danger, var(--ink)); color: var(--paper); }
 .vault-backup-toolbar .vault-backup-button { width: auto; flex: none; }
 .vault-backup-age { font-size: 11px; }
 .vault-all-backups { margin-top: 6px; }
@@ -68,7 +79,12 @@
 .workspace > .content { flex: 1 0 auto; }
 /* Doodles in the margins: drawn over the bare paper only, never in the way of a click. */
 .doodle-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; mix-blend-mode: multiply; }
-.topbar { height: var(--topbar-height); display: flex; align-items: center; gap: 20px; padding: 0 24px; border-bottom: 1px solid var(--line); }
+.topbar { position: sticky; top: 0; z-index: 20; background: var(--paper); height: var(--topbar-height); display: flex; align-items: center; gap: 20px; padding: 0 24px; border-bottom: 1px solid var(--line); }
+html { scroll-padding-top: var(--topbar-height); }
+.content :where(a[href], button, input, select, textarea, [tabindex]) { scroll-margin-top: var(--topbar-height); }
+#main:focus { outline: none; }
+.back-to-top { position: fixed; right: 24px; bottom: 24px; z-index: 2; box-sizing: border-box; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; padding: 0; border-radius: 50%; background: var(--card); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 2px 8px rgb(0 0 0 / 10%); }
+.back-to-top[hidden] { display: none; }
 .global-search { height: 44px; flex: 1; min-width: 0; max-width: 930px; display: flex; align-items: center; gap: 12px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--radius-control); font: inherit; color: var(--muted); text-align: left; background: transparent; cursor: text; }
 .global-search-placeholder { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .global-search > svg, .global-search > kbd { flex: none; }

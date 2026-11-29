@@ -11,6 +11,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from socket import socket as ConnectionSocket
 from socketserver import TCPServer
 from typing import cast
@@ -38,6 +39,7 @@ CONTENT_TYPES: dict[str, str] = {
 DRAWING = re.compile(r"(hero-palace|sidebar-tree|heading-mountains|card-window|margin-doodle)(?:-[a-z0-9]+)*\.(?:png|svg|webp)")
 APIHandler = Callable[["RequestHandler", re.Match[str]], Mapping[str, object] | None]
 WriteHandler = Callable[["RequestHandler", re.Match[str], Mapping[str, object]], None]
+UploadHandler = Callable[["RequestHandler", re.Match[str], int], None]
 MAX_WRITE_BODY = 16 * 1024
 
 
@@ -68,6 +70,7 @@ class BeyinHTTPServer(ThreadingHTTPServer):
             pass
         self.routes: list[tuple[re.Pattern[str], APIHandler]] = []
         self.write_routes: list[tuple[re.Pattern[str], WriteHandler]] = []
+        self.upload_routes: list[tuple[re.Pattern[str], UploadHandler]] = []
         # Commands to the server itself; they write nothing to the vault, so read-only mode keeps them.
         self.control_patterns: set[str] = set()
         self.activity = threading.Condition()
@@ -119,6 +122,9 @@ class BeyinHTTPServer(ThreadingHTTPServer):
             self.last_request = time.monotonic()
             self.activity.notify_all()
 
+    def register_upload(self, pattern: str, handler: UploadHandler) -> None:
+        self.upload_routes.append((re.compile(pattern), handler))
+
     def handle_error(self, request: object, client_address: object) -> None:
         if isinstance(sys.exc_info()[1], TimeoutError):
             return
@@ -144,6 +150,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         for name, value in SECURITY_HEADERS.items():
             self.send_header(name, value)
         self.send_header("Cache-Control", "no-store")
+        if getattr(self, "_upload_request", False):
+            self.send_header("Connection", "close")
         super().end_headers()
 
     def send_error(
@@ -217,6 +225,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.send_error(500)
 
     def _dispatch(self) -> None:
+        self._upload_request = self.command == "POST" and self.path.split("?", 1)[0] == "/api/v1/backups/upload"
         application = self.application
         port = application.server_address[1]
         if not valid_host(self.headers.get_all("Host", []), port):
@@ -235,10 +244,16 @@ class RequestHandler(BaseHTTPRequestHandler):
         if path != "/api/v1/proof" and self.headers.get("X-Beyin-Web-Background") != "1":
             application.note_request()
         write = None
+        upload = None
         if self.command == "POST":
+            upload = next(((handler, match) for pattern, handler in application.upload_routes
+                           if (match := pattern.fullmatch(path)) is not None), None)
+            self._upload_request = upload is not None
+            if self._upload_request:
+                self.close_connection = True
             write = next(((handler, match) for pattern, handler in application.write_routes
                           if (match := pattern.fullmatch(path)) is not None), None)
-        if self.command not in {"GET", "HEAD"} and write is None:
+        if self.command not in {"GET", "HEAD"} and write is None and upload is None:
             self.send_error(405)
             return
         settings = application.settings
@@ -254,6 +269,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         if path == "/login" and self.command in {"GET", "HEAD"}:
             self._serve_file("login.html")
+            return
+        if path == "/favicon.png" and self.command in {"GET", "HEAD"}:
+            body = (Path(__file__).resolve().parent.parent / "assets" / "app-icon.png").read_bytes()
+            self.send_body(200, body, "image/png")
             return
         if settings.token_enabled:
             query = parse_qs(target.query, keep_blank_values=True)
@@ -278,6 +297,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             ):
                 self.send_error(401)
                 return
+        if upload is not None:
+            self._upload(*upload, port)
+            return
         if write is not None:
             self._write(*write, port)
             return
@@ -301,6 +323,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         Closing a connection with unread data makes some systems reset it, and the client then
         sees a broken connection instead of the 401, 403 or 405 it was sent.
         """
+        if getattr(self, "_upload_request", False):
+            self.close_connection = True
+            return
         headers = getattr(self, "headers", None)
         length = headers.get("Content-Length", "") if headers is not None else ""
         if not self._body_read and re.fullmatch(r"[0-9]{1,9}", length) and 0 < int(length) <= MAX_WRITE_BODY:
@@ -348,6 +373,44 @@ class RequestHandler(BaseHTTPRequestHandler):
             self._refuse(400, "bad_request")
             return
         handler(self, match, body)
+
+    def _upload(self, handler: UploadHandler, match: re.Match[str], port: int) -> None:
+        from beyin_web.backup import MAX_UPLOAD
+
+        lengths = self.headers.get_all("Content-Length", [])
+        if (self.headers.get_all("Transfer-Encoding") is not None or len(lengths) != 1
+                or re.fullmatch(r"[0-9]{1,10}", lengths[0]) is None or int(lengths[0]) == 0):
+            self._refuse(400, "bad_request")
+            return
+        length = int(lengths[0])
+        if length > MAX_UPLOAD:
+            self._refuse(413, "backup_too_large")
+            return
+        settings = self.application.settings
+        if settings.read_only or settings.backup_view is not None:
+            self._refuse(403, "read_only")
+            return
+        if not valid_write({name: self.headers.get_all(name, [])
+                            for name in ("Origin", "Content-Type", "X-Beyin-Web")}, port,
+                           content_type="application/zip"):
+            self._refuse(403, "forbidden_origin")
+            return
+        names = self.headers.get_all("X-Beyin-Web-File", [])
+        try:
+            if len(names) != 1 or re.search(r"%(?![0-9A-Fa-f]{2})", names[0]):
+                raise ValueError("bad_request")
+            name = unquote(names[0], encoding="utf-8", errors="strict")
+            if len(name) > 255 or not name.lower().endswith(".zip") or any(ord(char) < 32 for char in name):
+                raise ValueError("bad_request")
+        except (ValueError, UnicodeError):
+            self._refuse(400, "bad_request")
+            return
+        previous_timeout = self.connection.gettimeout()
+        try:
+            self.connection.settimeout(30)
+            handler(self, match, length)
+        finally:
+            self.connection.settimeout(previous_timeout)
 
     def _serve_file(self, relative: str, status: int = 200) -> None:
         root = self.application.settings.static_dir.resolve()

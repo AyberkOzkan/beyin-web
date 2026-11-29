@@ -83,6 +83,9 @@ class SecurityTests(ServerCase):
                 self.assertEqual(body, (self.static_dir / "login.html").read_bytes())
                 text = body.decode("utf-8")
                 self.assertIn("terminalde", text)
+                # The application icon is the one resource the page may name; it is served without a session.
+                self.assertEqual(text.count('<link rel="icon" type="image/png" href="/favicon.png">'), 1)
+                text = text.replace('<link rel="icon" type="image/png" href="/favicon.png">', "")
                 for forbidden in ("<script", "<style", "style=", "src=", "href="):
                     self.assertNotIn(forbidden, text)
                 head_status, _, head_body = self.request(path, "HEAD")

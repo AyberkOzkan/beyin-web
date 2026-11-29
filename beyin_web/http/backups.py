@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import re
+import zipfile
+import zlib
 from dataclasses import asdict
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from beyin_web.backup import backup_dir, clear_first_run, create_backup, list_backups, open_backup, restore_backup
+from beyin_web.backup import (
+    MAX_BACKUPS, backup_dir, clear_first_run, create_backup, delete_backup, import_backup,
+    list_backups, open_backup, restore_backup,
+)
 
 if TYPE_CHECKING:
     from beyin_web.http.server import BeyinHTTPServer, RequestHandler
@@ -18,7 +23,7 @@ def register_backups(server: BeyinHTTPServer) -> None:
         target = backup_dir(server.settings)
         items = list_backups(target)
         return {"dir": str(target), "items": [asdict(item) for item in items],
-                "last": items[0].created_at if items else None}
+                "last": items[0].created_at if items else None, "limit": MAX_BACKUPS}
 
     def create(handler: RequestHandler, match: re.Match[str], body: dict[str, object]) -> None:
         if body:
@@ -30,9 +35,9 @@ def register_backups(server: BeyinHTTPServer) -> None:
                 now=datetime.now().astimezone(), beyin_version=server.runtime.stamped_version(),
             )
         except RuntimeError as error:
-            if str(error) != "backup_busy":
+            if str(error) not in {"backup_busy", "backup_limit"}:
                 raise
-            handler._refuse(409, "backup_busy")
+            handler._refuse(409, str(error))
             return
         except ValueError as error:
             if str(error) != "backup_dir_inside_vault":
@@ -45,6 +50,56 @@ def register_backups(server: BeyinHTTPServer) -> None:
             handler._refuse(500, "backup_failed")
             return
         handler.send_json(asdict(item), 201)
+
+    def upload(handler: RequestHandler, match: re.Match[str], length: int) -> None:
+        try:
+            item = import_backup(backup_dir(server.settings), handler.rfile, length,
+                                 now=datetime.now().astimezone(), vault=server.settings.vault)
+        except RuntimeError as error:
+            code = str(error)
+            handler._refuse(409 if code in {"backup_busy", "backup_limit", "backup_exists"} else 422,
+                            code if code in {"backup_busy", "backup_limit", "backup_exists"} else "backup_invalid")
+            return
+        except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError):
+            handler._refuse(422, "backup_invalid")
+            return
+        except ValueError as error:
+            code = str(error)
+            if code == "backup_dir_inside_vault":
+                handler.send_json({"error": {
+                    "code": "bad_request", "message": "bad_request", "parameter": "backup_dir",
+                }}, 400)
+                return
+            handler._refuse(400 if code == "bad_request" else 422,
+                            "bad_request" if code == "bad_request" else
+                            "backup_unsafe" if code in {"unsafe_entry", "too_large"} else "backup_invalid")
+            return
+        except OSError:
+            handler._refuse(400, "bad_request")
+            return
+        handler.send_json(asdict(item), 201)
+
+    def delete(handler: RequestHandler, match: re.Match[str], body: dict[str, object]) -> None:
+        if server.settings.read_only or server.settings.backup_view is not None:
+            handler._refuse(403, "read_only")
+            return
+        if body:
+            handler._refuse(400, "bad_request")
+            return
+        try:
+            delete_backup(server.settings, match.group("id"))
+        except LookupError:
+            handler._refuse(404, "not_found")
+            return
+        except RuntimeError as error:
+            code = str(error)
+            handler._refuse(409 if code in {"backup_in_use", "backup_busy", "backup_minimum"} else 500,
+                            code if code in {"backup_in_use", "backup_busy", "backup_minimum"} else "backup_failed")
+            return
+        except (ValueError, OSError):
+            handler._refuse(500, "backup_failed")
+            return
+        handler.send_body(204, b"")
 
     def open_view(handler: RequestHandler, match: re.Match[str], body: dict[str, object]) -> None:
         run_backup(handler, match, body, restore=False)
@@ -109,6 +164,9 @@ def register_backups(server: BeyinHTTPServer) -> None:
     server.register(r"/api/v1/backups", listing)
     server.control_patterns.add(r"/api/v1/backups")
     server.register_write(r"/api/v1/backups", create)
+    server.register_upload(r"/api/v1/backups/upload", upload)
+    server.register_write(r"/api/v1/backups/(?P<id>[0-9a-f]{12})/delete", delete)
+    server.register_write(r"/api/v1/backups/(?![0-9a-f]{12}/delete$)[^/]+/delete", missing_view)
     opening = r"/api/v1/backups/(?P<id>[0-9a-f]{12})/open"
     server.control_patterns.add(opening)
     server.register_write(opening, open_view)

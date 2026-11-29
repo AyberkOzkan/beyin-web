@@ -69,12 +69,14 @@ MESSAGES = {
 
 
 MESSAGES["tr"].update({
+    "backup_limit": "En fazla 5 yedek tutulur. Yeni yedek için {dir} klasöründen birini silin.",
     "backup_written": "Yedek alındı: {path}",
     "backup_failed": "Yedek alınamadı: {reason}",
     "backup_exclusive": "--backup, --install veya --uninstall ile birlikte kullanılamaz.",
     "backup_view_directory": "--backup-view için --backup-dir gereklidir.",
 })
 MESSAGES["en"].update({
+    "backup_limit": "At most 5 backups are kept. Delete one from {dir} to take a new backup.",
     "backup_written": "Backup written: {path}",
     "backup_failed": "Backup failed: {reason}",
     "backup_exclusive": "--backup cannot be combined with --install or --uninstall.",
@@ -302,6 +304,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                     beyin_version=BeyinRuntime(settings.vault, enabled=settings.beyin_enabled).stamped_version(),
                 )
             except (OSError, ValueError, RuntimeError) as error:
+                if str(error) == "backup_limit":
+                    notify(text["backup_limit"].format(dir=backup_dir(settings)))
+                    return 1
                 reason = str(error) if str(error) in {"backup_busy", "backup_dir_inside_vault"} else "backup_failed"
                 notify(text["backup_failed"].format(reason=reason))
                 return 2

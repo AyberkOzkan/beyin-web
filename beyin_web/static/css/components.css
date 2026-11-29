@@ -88,7 +88,7 @@ a.button { color: var(--ink); text-decoration: none; }
 .quick-jump-message { padding: 10px; color: var(--ink-soft); }
 
 .list-row.is-superseded { filter: opacity(0.62); }
-.first-run-dialog {
+.first-run-dialog, .backup-delete-dialog {
   box-sizing: border-box;
   width: 560px;
   max-width: calc(100vw - 32px);
@@ -101,8 +101,8 @@ a.button { color: var(--ink); text-decoration: none; }
   color: inherit;
   overflow-y: auto;
 }
-.first-run-dialog::backdrop { background: rgb(0 0 0 / 30%); }
-.first-run-dialog h2 { margin: 0 0 16px; font-size: 30px; }
+.first-run-dialog::backdrop, .backup-delete-dialog::backdrop { background: rgb(0 0 0 / 30%); }
+.first-run-dialog h2, .backup-delete-dialog h2 { margin: 0 0 16px; font-size: 30px; }
 .first-run-description code { overflow-wrap: anywhere; }
 .first-run-choices { display: grid; gap: 12px; }
 .first-run-choice {
@@ -126,4 +126,4 @@ a.button { color: var(--ink); text-decoration: none; }
   box-shadow: 0 0 0 1px var(--sage-deep);
 }
 .first-run-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; margin-top: 24px; }
-.first-run-dialog [hidden] { display: none; }
+.first-run-dialog [hidden], .backup-delete-dialog [hidden] { display: none; }

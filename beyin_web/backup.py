@@ -18,6 +18,7 @@ import zlib
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import BinaryIO
 from urllib.parse import urlencode
 
 from beyin_web import __version__
@@ -36,6 +37,8 @@ _first_run_lock = threading.Lock()
 _first_run_cache: tuple[object, dict[str, object] | None] | None = None
 EXTRACTED_MARKER = ".beyin-web-backup"
 MAX_EXTRACTED_SIZE = 2 * 1024 * 1024 * 1024
+MAX_UPLOAD = MAX_EXTRACTED_SIZE
+MAX_BACKUPS = 5
 MAX_ENTRIES = 50_000
 
 
@@ -138,9 +141,31 @@ def extracted_dir(backup_id: str) -> Path:
     return data_directory() / "backups" / backup_id
 
 
-def extract_backup(zip_path: Path, destination: Path, *, replace_existing: bool = True) -> Path:
+def check_archive(archive: zipfile.ZipFile) -> None:
     import unicodedata
 
+    entries = archive.infolist()
+    if len(entries) > MAX_ENTRIES or sum(entry.file_size for entry in entries) > MAX_EXTRACTED_SIZE:
+        raise ValueError("too_large")
+    seen: set[str] = set()
+    devices = {"con", "prn", "aux", "nul"} | {
+        f"{prefix}{number}" for prefix in ("com", "lpt") for number in range(1, 10)
+    }
+    for entry in entries:
+        name = entry.orig_filename.replace("\\", "/")
+        parts = (name[:-1] if name.endswith("/") else name).split("/")
+        if (name.startswith("/") or re.match(r"^[A-Za-z]:", name)
+                or "\0" in name or any(part in {"", ".."} or ":" in part
+                                       or (part != "." and not part.rstrip(" .")) for part in parts)
+                or stat.S_ISLNK(entry.external_attr >> 16)):
+            raise ValueError("unsafe_entry")
+        key = unicodedata.normalize("NFC", Path(*parts).as_posix()).casefold()
+        if key in seen or any(part.split(".", 1)[0].rstrip(" .").casefold() in devices for part in parts):
+            raise ValueError("unsafe_entry")
+        seen.add(key)
+
+
+def extract_backup(zip_path: Path, destination: Path, *, replace_existing: bool = True) -> Path:
     if (destination.name in {"", ".", ".."}
             or destination.resolve().parent != destination.parent.resolve()):
         raise ValueError("unsafe_destination")
@@ -166,29 +191,14 @@ def extract_backup(zip_path: Path, destination: Path, *, replace_existing: bool 
         except (OSError, UnicodeError):
             pass
     with zipfile.ZipFile(zip_path) as archive:
+        check_archive(archive)
         entries = archive.infolist()
-        if len(entries) > MAX_ENTRIES or sum(entry.file_size for entry in entries) > MAX_EXTRACTED_SIZE:
-            raise ValueError("too_large")
         validated: list[tuple[zipfile.ZipInfo, Path, bool]] = []
-        seen: set[str] = set()
-        devices = {"con", "prn", "aux", "nul"} | {
-            f"{prefix}{number}" for prefix in ("com", "lpt") for number in range(1, 10)
-        }
         for entry in entries:
             name = entry.orig_filename.replace("\\", "/")
             directory = name.endswith("/")
             parts = (name[:-1] if directory else name).split("/")
-            if (name.startswith("/") or re.match(r"^[A-Za-z]:", name)
-                    or "\0" in name or any(part in {"", ".."} or ":" in part
-                                           or (part != "." and not part.rstrip(" .")) for part in parts)
-                    or stat.S_ISLNK(entry.external_attr >> 16)):
-                raise ValueError("unsafe_entry")
             path = partial.joinpath(*parts)
-            key = unicodedata.normalize("NFC", path.relative_to(partial).as_posix()).casefold()
-            if key in seen or any(part.split(".", 1)[0].rstrip(" .").casefold() in devices
-                                  for part in parts):
-                raise ValueError("unsafe_entry")
-            seen.add(key)
             if not path.resolve().is_relative_to(partial.resolve()):
                 raise ValueError("unsafe_entry")
             validated.append((entry, path, directory))
@@ -383,12 +393,141 @@ def list_backups(target: Path) -> list[BackupInfo]:
             continue
     candidates.sort(key=lambda item: (item[0], item[1].name), reverse=True)
     items: list[BackupInfo] = []
-    for _, path in candidates[:200]:
+    for _, path in candidates:
         try:
             items.append(_info(path))
         except OSError:
             continue
     return sorted(items, key=_created_key, reverse=True)
+
+
+def import_backup(target: Path, stream: BinaryIO, length: int, *, now: datetime, vault: Path | None = None) -> BackupInfo:
+    if not _backup_lock.acquire(blocking=False):
+        raise RuntimeError("backup_busy")
+    temporary: Path | None = None
+    checksum_temporary: Path | None = None
+    installed: Path | None = None
+    try:
+        target = target.resolve()
+        # As for a backup taken here: an upload never lands inside the vault.
+        if vault is not None and target.is_relative_to(vault.resolve()):
+            raise ValueError("backup_dir_inside_vault")
+        items = list_backups(target)
+        if len(items) >= MAX_BACKUPS:
+            raise RuntimeError("backup_limit")
+        if not 0 < length <= MAX_UPLOAD:
+            raise ValueError("bad_request")
+        target.mkdir(parents=True, exist_ok=True)
+        descriptor, name = tempfile.mkstemp(dir=target, suffix=".tmp")
+        temporary = Path(name)
+        digest = hashlib.sha256()
+        with os.fdopen(descriptor, "wb") as output:
+            remaining = length
+            while remaining:
+                chunk = stream.read(min(1024 * 1024, remaining))
+                if not chunk:
+                    raise ValueError("bad_request")
+                output.write(chunk)
+                digest.update(chunk)
+                remaining -= len(chunk)
+        with zipfile.ZipFile(temporary) as archive:
+            check_archive(archive)
+            try:
+                entry = archive.getinfo(MANIFEST)
+                if entry.file_size > MAX_MANIFEST_SIZE:
+                    raise ValueError("not_a_backup")
+                with archive.open(entry) as source:
+                    raw = source.read(MAX_MANIFEST_SIZE + 1)
+                if len(raw) > MAX_MANIFEST_SIZE:
+                    raise ValueError("not_a_backup")
+                manifest = json.loads(raw.decode("utf-8-sig"))
+                if not isinstance(manifest, dict) or manifest.get("schema") != 1:
+                    raise ValueError("not_a_backup")
+            except (KeyError, UnicodeError, ValueError) as error:
+                raise ValueError("not_a_backup") from error
+            if archive.testzip() is not None:
+                raise zipfile.BadZipFile("bad_checksum")
+        for item in items:
+            checksum = target / (item.file + ".sha256")
+            if not checksum.is_symlink():
+                try:
+                    with checksum.open("r", encoding="utf-8") as source:
+                        fields = source.read(4097).split()
+                        if fields and fields[0] == digest.hexdigest():
+                            raise RuntimeError("backup_exists")
+                except (OSError, UnicodeError):
+                    pass
+        vault_name = manifest.get("vault_name")
+        safe_name = "".join(char if char.isalnum() or char in " -_." else "_"
+                            for char in vault_name) if isinstance(vault_name, str) else ""
+        safe_name = safe_name[:80].strip().lstrip(". ") or "backup"
+        try:
+            created = datetime.fromisoformat(manifest.get("created_at"))
+        except (TypeError, ValueError, OverflowError):
+            created = now
+        stem = f"{safe_name}-{created:%Y%m%d-%H%M%S}"
+        path = target / f"{stem}.zip"
+        index = 2
+        while (path.exists() or path.is_symlink()
+               or path.with_name(path.name + ".sha256").exists()
+               or path.with_name(path.name + ".sha256").is_symlink()):
+            path = target / f"{stem}-{index}.zip"
+            index += 1
+        os.replace(temporary, path)
+        temporary = None
+        installed = path
+        descriptor, name = tempfile.mkstemp(dir=target, suffix=".tmp")
+        checksum_temporary = Path(name)
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as output:
+            output.write(f"{digest.hexdigest()}  {path.name}\n")
+        os.replace(checksum_temporary, path.with_name(path.name + ".sha256"))
+        checksum_temporary = None
+        item = _info(path)
+        installed = None
+        return item
+    finally:
+        try:
+            for pending in (temporary, checksum_temporary, installed):
+                if pending is not None:
+                    pending.unlink(missing_ok=True)
+            if installed is not None:
+                installed.with_name(installed.name + ".sha256").unlink(missing_ok=True)
+        finally:
+            _backup_lock.release()
+
+
+def delete_backup(settings: Settings, backup_id: str) -> None:
+    if not _backup_lock.acquire(blocking=False):
+        raise RuntimeError("backup_busy")
+    try:
+        with _open_lock:
+            target = backup_dir(settings)
+            items = list_backups(target)
+            item = next((item for item in items if item.id == backup_id), None)
+            if item is None:
+                raise LookupError(backup_id)
+            if len(items) <= 2:
+                raise RuntimeError("backup_minimum")
+            archive = target / item.file
+            checksum = archive.with_name(archive.name + ".sha256")
+            destination = extracted_dir(item.id)
+            extracted_root = (data_directory() / "backups").resolve()
+            for path, root in ((archive, target), (checksum, target), (destination, extracted_root)):
+                try:
+                    resolved = path.resolve()
+                except (OSError, RuntimeError) as error:
+                    raise ValueError("unsafe_destination") from error
+                if resolved == root or not resolved.is_relative_to(root):
+                    raise ValueError("unsafe_destination")
+            if running.find_running(destination, settings.config_dir, read_only=True) is not None:
+                raise RuntimeError("backup_in_use")
+            archive.unlink()
+            checksum.unlink(missing_ok=True)
+            marker = destination / EXTRACTED_MARKER
+            if not destination.is_symlink() and marker.is_file() and not marker.is_symlink():
+                shutil.rmtree(destination)
+    finally:
+        _backup_lock.release()
 
 
 def create_backup(
@@ -405,6 +544,8 @@ def create_backup(
             raise ValueError("backup_dir_inside_vault")
         if not vault.is_dir():
             raise FileNotFoundError("vault_missing")
+        if len(list_backups(target)) >= MAX_BACKUPS:
+            raise RuntimeError("backup_limit")
         target.mkdir(parents=True, exist_ok=True)
         stem = f"{vault.name}-{now:%Y%m%d-%H%M%S}"
         path = target / f"{stem}.zip"
