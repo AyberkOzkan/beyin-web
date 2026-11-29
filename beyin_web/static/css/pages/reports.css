@@ -2,7 +2,8 @@
 /* Copyright (c) 2026 Ayberk Özkan, beyin-web (original author) */
 .reports-page { display: grid; gap: 24px; }
 .reports-notice { display: flex; align-items: center; gap: 8px; color: var(--ink-soft); }
-.reports-navigation { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; }
+/* min-height: the week buttons' height, kept while the one-line skeleton stands in for them, so the grid stays put. */
+.reports-navigation { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; min-height: 44px; }
 .reports-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
 .reports-grid > .card { min-width: 0; }
 .reports-body { margin-top: 16px; }

@@ -167,10 +167,11 @@ const finish=value=>{if(!finished){finished=true;clearTimeout(timer);done(value)
 const timer=setTimeout(()=>finish([row(document.querySelector('#main'),'Page did not settle within 5000 ms')]),5000);
 const tick=()=>{
   if(finished)return;
-  const main=document.querySelector('#main');
+  const main=document.querySelector('#main'), shell=document.querySelector('#shell');
   // A hidden section may keep its loading skeleton; only what the reader can see has to settle.
   const pending=main ? [...main.querySelectorAll('[aria-busy="true"],.skeleton')].some(e=>e.getClientRects().length>0 && !e.closest('[hidden]')) : true;
-  const ready=main && !pending &&
+  // Before the shell is shown the page is empty, with nothing busy and no text to load fonts for: that is not settled.
+  const ready=main && shell && !shell.hidden && main.firstElementChild && !pending &&
     main.getAttribute('aria-busy')!=='true' && document.fonts?.status==='loaded';
   frames=ready ? frames+1 : 0;
   if(frames>=2)finish([]); else requestAnimationFrame(tick);

@@ -73,7 +73,8 @@ class MemoryTests(PageTestCase):
         self.wait_for(f'.memory-tabs [data-tab="{section}"]').click()
         self.wait_until(lambda driver: f"bolum={section}" in self.hash())
         self.filled()
-        self.assertEqual(self.shown(), [f"memory-{section}"])
+        # The address changes before the page draws the new tab, while the previous one still reads "not busy".
+        self.wait_until(lambda driver: self.shown() == [f"memory-{section}"])
 
     def test_sections_rules_and_scope_filter(self) -> None:
         from selenium.webdriver.support.ui import Select

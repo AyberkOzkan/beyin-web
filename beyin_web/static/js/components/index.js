@@ -119,6 +119,18 @@ export function setDrawings(value) {
   drawings = { ...value };
 }
 
+// The pulse already says whether this server writes, so a page can lay out its read-only notice before its own
+// data arrives instead of pushing everything below it down when the data does.
+let readOnly = false;
+
+export function setReadOnly(value) {
+  readOnly = Boolean(value);
+}
+
+export function isReadOnly() {
+  return readOnly;
+}
+
 const SLOTS = ["hero-palace", "sidebar-tree", "heading-mountains", "card-window", "margin-doodle"];
 const chosen = new Map();
 

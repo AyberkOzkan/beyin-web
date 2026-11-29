@@ -148,6 +148,47 @@ class HomeTests(BrowserTestCase):
             " + parseFloat(getComputedStyle(document.getElementById('main')).paddingBottom)")
         self.assertLessEqual(bottom, 941)
 
+    def test_filling_the_page_does_not_move_what_is_on_screen(self) -> None:
+        # On a real vault the page jumped about 100 px when the data arrived (layout shift 0.23): the summary row
+        # grew from its skeleton and the last session's heading moved into its link.
+        original = self.server.api._home
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def held_home(*args: Any) -> dict[str, object]:
+            release.wait(10)
+            data = original(*args)
+            # A real handoff card is longer than the fixture's (measured: a 63-character label, a 100-character
+            # next step); with the fixture's few words the row would barely grow and the check would prove nothing.
+            data["last_session"] = {**data["last_session"],
+                                    "label": "atlas: harita katmanları ve dışa aktarma birlikte gözden geçirildi",
+                                    "next_step": "Dışa aktarma düğmesini yeni katman seçicisine bağla, sonra iki örnek "
+                                                 "haritayla baştan sona dene ve sonucu yaz."}
+            return data
+
+        with patch.object(self.server.api, "_home", side_effect=held_home):
+            # Not open(): it waits for the page heading, which only comes with the data.
+            self.driver.get(self.base_url + "/#/")
+            heading = self.wait_for("#home-last_session .home-body > .card-title")
+            self.wait_for("#home-counts .skeleton")
+            before = heading.rect["y"]
+            self.driver.execute_script("""window.__shift = 0; window.__moved = [];
+              new PerformanceObserver(list => { for (const entry of list.getEntries()) if (!entry.hadRecentInput) {
+                window.__shift += entry.value;
+                for (const s of entry.sources) window.__moved.push(`${s.node?.id || s.node?.className || s.node?.nodeName}: `
+                  + `${Math.round(s.previousRect.y)}+${Math.round(s.previousRect.height)} -> `
+                  + `${Math.round(s.currentRect.y)}+${Math.round(s.currentRect.height)}`);
+              } }).observe({type: 'layout-shift'});""")
+            release.set()
+            self.filled()
+            self.driver.execute_async_script(
+                "const done = arguments[0]; requestAnimationFrame(() => requestAnimationFrame(() => done()));")
+        # Measured here: 0.006 with the reserved height, 0.060 without it (the middle row moves 127 px; on a real
+        # vault, with fuller lists on screen, the same move scored 0.23).
+        self.assertLess(self.driver.execute_script("return window.__shift"), 0.03,
+                        self.driver.execute_script("return window.__moved"))
+        self.assertEqual(self.wait_for("#home-last_session .home-session-link .card-title").rect["y"], before)
+
     def test_drawing_appears_when_present_at_server_start(self) -> None:
         images = self.static_dir / "img"
         shutil.rmtree(images)

@@ -5,7 +5,7 @@ import { LANGUAGES, chooseLanguage, storedLanguage, setMessages, t, formatDate, 
 import { el, icon, prepareIcons } from "./dom.js";
 import { parseRoute, consumeQuiet } from "./router.js";
 import { navigationIndex, shouldFocusMain, preserveFocus } from "./accessibility.js";
-import { errorState, statusDot, skeleton, illustrationSlot, setDrawings, obsidianTarget } from "./components/index.js";
+import { errorState, statusDot, skeleton, illustrationSlot, setDrawings, setReadOnly, obsidianTarget } from "./components/index.js";
 import { healthDrawer } from "./components/health-drawer.js";
 import { settingsDrawer } from "./components/settings-drawer.js";
 import { doodleLayer } from "./components/doodles.js";
@@ -281,6 +281,7 @@ function buildShell(pulse) {
   document.getElementById("topbar").setAttribute("aria-label", t("shell.topbar"));
   document.getElementById("main").setAttribute("aria-label", t("shell.main"));
   setDrawings(pulse.drawings);
+  setReadOnly(pulse.read_only);
   doodles = doodleLayer(document.querySelector(".workspace"), document.getElementById("main"));
   const sidebarArt = illustrationSlot("sidebar-tree");
   document.getElementById("sidebar-art").replaceChildren(...(sidebarArt ? [sidebarArt] : []));
@@ -416,6 +417,13 @@ try {
   setMessages(await get(`/static/i18n/${language}.json`));
   document.documentElement.lang = language;
   translationsReady = true;
+  // Load the faces the first screen uses before drawing it: a face swapped in later moves the page, and Turkish
+  // letters (ş, ğ, İ) live in a separate file the browser fetches only once such a letter is on screen.
+  await Promise.race([
+    Promise.all(['16px "Source Serif 4"', 'italic 16px "Source Serif 4"', '16px "EB Garamond"']
+      .map(font => document.fonts.load(font, "Aaİışğ"))).catch(() => {}),
+    new Promise(resolve => setTimeout(resolve, 1500)),
+  ]);
   await prepareIcons();
   if (!unauthorized) buildShell(pulse);
 } catch (error) {

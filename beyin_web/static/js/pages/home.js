@@ -24,8 +24,11 @@ function heading(key, name, href) {
 }
 
 function section(key, name, href) {
+  const title = heading(key, name, href);
+  // The last session's heading ends up inside its full-card link, in the body; it starts there too, so the body
+  // does not jump up by a heading's height when the data arrives.
   return el("section", { class: `card home-${key}`, id: `home-${key}`, "aria-labelledby": `home-title-${key}` },
-    heading(key, name, href), el("div", { class: "home-body" }, skeleton(3)));
+    key === "last_session" ? el("div", { class: "home-body" }, title, skeleton(3)) : [title, el("div", { class: "home-body" }, skeleton(3))]);
 }
 
 function empty(key) {
@@ -201,13 +204,14 @@ function update(state, data) {
         state.bottom.append(card);
       }
       const title = card.querySelector(".card-title") || heading(key, name, href);
+      const body = card.querySelector(".home-body");
       // replaceChildren() would print a missing optional part as the text "null".
-      card.querySelector(".home-body").replaceChildren(...builders[key](data[key]).filter(Boolean));
+      body.replaceChildren(...builders[key](data[key]).filter(Boolean));
       if (key === "last_session") {
         // The visible heading and content share one full-card link.
         const link = card.querySelector(".home-session-link");
         if (link) link.prepend(title);
-        else card.prepend(title);
+        else body.prepend(title);
       }
     }
     state.signatures.set(key, signature);
@@ -232,7 +236,11 @@ async function load(state) {
       state.root.setAttribute("aria-busy", "false");
       if (!state.signatures.size) {
         state.welcome.replaceChildren(el("h1", {}, t("page.home.title")));
-        state.cards.forEach(card => card.querySelector(".home-body").replaceChildren(el("p", { class: "muted" }, t("home.error"))));
+        // The last session's heading sits in its body; keep it.
+        state.cards.forEach(card => {
+          const body = card.querySelector(".home-body");
+          body.replaceChildren(body.querySelector(":scope > .card-title") || "", el("p", { class: "muted" }, t("home.error")));
+        });
       }
     }
   } finally {

@@ -3,7 +3,7 @@
 import { get, post } from "../api.js";
 import { el, icon } from "../dom.js";
 import { t, formatDate } from "../i18n.js";
-import { headingArt, card, emptyState, errorState, skeleton, progressBar } from "../components/index.js";
+import { headingArt, card, emptyState, errorState, skeleton, progressBar, isReadOnly } from "../components/index.js";
 import { monthFromParam, monthDays, monthLabel, monthNavigation, goalsHash, groupGoals, goalMeta,
   habitCount, goalPayload } from "./goals-model.js";
 
@@ -258,7 +258,8 @@ export function render(root, params = {}) {
     sections: new Map(), root: el("div", { class: "goals-page", "aria-busy": "true" }) };
   kept = null;
   active = state;
-  state.notice = el("p", { class: "goals-notice", hidden: true }, icon("lock"), t("goals.readOnly"));
+  // Shown from the start on a read-only server (the data's "writable" still decides once it arrives).
+  state.notice = el("p", { class: "goals-notice", hidden: !isReadOnly() }, icon("lock"), t("goals.readOnly"));
   state.message = el("p", { class: "goals-message", role: "alert" });
   const grid = el("div", { class: "goals-grid" }, definitions.map(([key, name]) => {
     const section = card(t(`goals.${key}.title`), [el("div", { class: "goals-body" }, skeleton(3))], name);

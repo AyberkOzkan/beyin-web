@@ -20,6 +20,12 @@
 .home-bottom { grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(0, 1fr)); }
 .home-no-upcoming { grid-template-columns: minmax(0, 1.5fr) minmax(0, 2fr); }
 .home-page .card { min-width: 0; padding: 16px 20px; }
+/* Until the data arrives the summary row keeps the height it will have (measured on a real vault: the last-session
+   card sets it), so the rows below do not jump when it fills. Only this row is on screen when the page opens. */
+.home-summary:has(.skeleton) { min-height: 265px; }
+/* The middle row also keeps the bottom one below the fold while loading; a filled vault's lists are taller than this. */
+.home-middle:has(.skeleton) { min-height: 480px; }
+@media (max-width: 1099px) { .home-summary:has(.skeleton) { min-height: 319px; } }
 .home-page .card-title { gap: 12px; margin-bottom: 10px; }
 .home-page .card-title h2 { font-size: 22px; }
 .home-page .card-title > .icon { width: 28px; height: 28px; }
