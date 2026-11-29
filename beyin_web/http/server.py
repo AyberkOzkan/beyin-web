@@ -315,6 +315,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                         self.send_json(data)
                     return
             self.send_error(404)
+        elif path == "/sw.js":
+            self._serve_file("sw.js")
         elif path.startswith("/static/"):
             self._serve_file(path[len("/static/"):])
         else:

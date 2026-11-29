@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
-import { consumeKey, get, startPulse } from "./api.js";
+import { consumeKey, get, startPulse, requestHeaders } from "./api.js";
 import { LANGUAGES, chooseLanguage, storedLanguage, setMessages, t, formatDate, formatTime } from "./i18n.js";
 import { el, icon, prepareIcons } from "./dom.js";
 import { parseRoute, consumeQuiet } from "./router.js";
@@ -25,6 +25,7 @@ import * as reports from "./pages/reports.js";
 import * as goals from "./pages/goals.js";
 import { quickJump } from "./components/quick-jump.js";
 import { vaultSwitcher } from "./components/vault-switcher.js";
+import { offlineScreen } from "./components/offline-screen.js";
 
 consumeKey();
 
@@ -52,6 +53,100 @@ let cancelFocus = () => {};
 let vaultObsidianUri;
 let recordObsidianUri = null;
 let language = LANGUAGES[0];
+let offlineState = null;
+let offlineArt;
+let offlineTimer;
+let retryPending = false;
+let lastTry = new Date();
+let pulseErrors = 0;
+let lastProbe = -Infinity;
+let probePending = false;
+
+async function probeServer() {
+  const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
+  await fetch("/api/v1/proof?nonce=" + nonce, { cache: "no-store", credentials: "same-origin" });
+}
+
+function resumePulse() {
+  pulseErrors = 0;
+  stopPulse = startPulse({ onPulse: data => {
+    pulseErrors = 0;
+    return updatePulse(data);
+  }, onError: error => {
+    if (offlineState) return;
+    if (error.code !== "unauthorized") document.getElementById("vault-pulse-error").hidden = false;
+    pulseErrors = error.code === "network_error" ? pulseErrors + 1 : 0;
+    if (pulseErrors >= 2) showOffline("lost");
+  } });
+}
+
+async function retryOffline() {
+  if (!offlineState || offlineState === "back" || retryPending || document.hidden) return;
+  retryPending = true;
+  const state = offlineState;
+  try {
+    await probeServer();
+    const pulse = await get("/api/v1/pulse");
+    if (offlineState !== state) return;
+    clearInterval(offlineTimer);
+    offlineState = null;
+    document.getElementById("startup").replaceChildren();
+    document.getElementById("shell").hidden = false;
+    unauthorized = false;
+    updatePulse(pulse);
+    resumePulse();
+    route();
+  } catch (error) {
+    if (error.code === "unauthorized") showOffline("back");
+  } finally {
+    lastTry = new Date();
+    const status = document.querySelector(".offline-retry-time");
+    if (status) status.textContent = t("offline.retry.status", { time: formatTime(lastTry) });
+    retryPending = false;
+  }
+}
+
+function showOffline(state) {
+  // A request that fails after "Close the interface" must not turn the closed screen into a lost one.
+  if (offlineState === "stopped" && state === "lost") return;
+  offlineState = state;
+  lastTry = new Date();
+  unauthorized = true;
+  clearInterval(offlineTimer);
+  jump?.close();
+  stopPulse();
+  currentPage?.destroy();
+  currentPage = null;
+  cancelFocus();
+  drawer?.close();
+  settings?.close();
+  document.querySelectorAll("dialog[open]").forEach(dialog => dialog.close());
+  document.getElementById("shell").hidden = true;
+  const screen = offlineScreen({ state, art: offlineArt ?? null, lastTry, onRetry: retryOffline });
+  document.getElementById("startup").replaceChildren(screen);
+  screen.querySelector("h1").focus();
+  if (state !== "back") offlineTimer = setInterval(retryOffline, 5000);
+}
+
+async function prepareOffline(drawings) {
+  if (!drawings?.["hero-palace"]?.includes("/static/img/hero-palace-03.svg")) return;
+  try {
+    const response = await fetch("/static/img/hero-palace-03.svg", {
+      cache: "no-store", credentials: "same-origin",
+      headers: requestHeaders({ "X-Beyin-Web-Background": "1" }),
+    });
+    if (response.ok) offlineArt = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(await response.text());
+  } catch { /* The component can still try the original illustration URL. */ }
+}
+
+async function registerOfflineWorker() {
+  try {
+    if (!navigator.serviceWorker) return;
+    await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+    const registration = await navigator.serviceWorker.ready;
+    registration.active?.postMessage({ type: "refresh-offline" });
+  } catch { /* Offline support is optional when the browser cannot register a worker. */ }
+}
 
 function updateObsidianLink() {
   const actions = document.querySelector(".topbar-actions");
@@ -108,16 +203,7 @@ function showLogin() {
 }
 
 function showStopped() {
-  jump?.close();
-  // The same halt as a lost session: no routing, no polling, nothing left to click.
-  unauthorized = true;
-  stopPulse();
-  currentPage?.destroy();
-  cancelFocus();
-  drawer?.close();
-  document.getElementById("shell").hidden = true;
-  document.getElementById("startup").replaceChildren(el("section", { class: "login-screen card", id: "stopped-screen" },
-    el("h1", {}, t("settings.stopped.title")), el("p", {}, t("settings.stopped.message"))));
+  showOffline("stopped");
 }
 
 import { firstRunDialog } from "./components/first-run-dialog.js";
@@ -128,7 +214,7 @@ let pendingFirstRun = null;
 let firstRunWindow;
 
 function showPendingFirstRun() {
-  if (firstRunShown || !pendingFirstRun || document.querySelector("dialog[open], [popover]:popover-open")) return;
+  if (unauthorized || firstRunShown || !pendingFirstRun || document.querySelector("dialog[open], [popover]:popover-open")) return;
   firstRunShown = true;
   firstRunWindow.show(pendingFirstRun);
   pendingFirstRun = null;
@@ -307,13 +393,22 @@ function buildShell(pulse) {
   document.getElementById("shell").hidden = false;
   updatePulse(pulse);
   route();
-  stopPulse = startPulse({ onPulse: updatePulse, onError: error => {
-    if (error.code !== "unauthorized") document.getElementById("vault-pulse-error").hidden = false;
-  } });
+  resumePulse();
+  void prepareOffline(pulse.drawings);
+  if (pulse.drawings?.["hero-palace"]?.includes("/static/img/hero-palace-03.svg")) void registerOfflineWorker();
 }
 
 document.documentElement.dataset.cursor = storedCursor();
-document.addEventListener("beyin:unauthorized", showLogin);
+document.addEventListener("beyin:unauthorized", () => { if (!offlineState) showLogin(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) void retryOffline(); });
+document.addEventListener("beyin:network-error", async () => {
+  if (offlineState || unauthorized || !translationsReady || !vaultCard || probePending || Date.now() - lastProbe < 2000) return;
+  lastProbe = Date.now();
+  probePending = true;
+  try { await probeServer(); }
+  catch { if (!offlineState && !unauthorized) showOffline("lost"); }
+  finally { probePending = false; }
+});
 try {
   // The server names the default language, so the pulse is read before any text is.
   const pulse = await get("/api/v1/pulse");

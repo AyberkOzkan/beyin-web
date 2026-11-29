@@ -1,0 +1,23 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 Ayberk Özkan, beyin-web (original author) */
+.offline-screen { max-width: 620px; margin: 40px auto 48px; padding: 0 24px; }
+.offline-art { display: block; height: 150px; width: auto; max-width: 100%; margin: 0 auto 24px; mix-blend-mode: multiply; }
+.offline-state { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 3px 12px; font-size: 14px; color: var(--ink-soft); }
+.offline-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--sage-deep); }
+.offline-screen[data-state="lost"] .offline-dot { background: var(--amber); }
+.offline-screen h1 { font-size: 40px; line-height: 1.15; margin: 18px 0 16px; }
+.offline-lead { font-size: 18px; color: var(--ink); margin-bottom: 24px; }
+.offline-steps { padding: 20px 24px; }
+.offline-steps h2 { font-size: 21px; margin: 0 0 12px; }
+.offline-steps ol { padding-left: 24px; margin: 0; }
+.offline-steps li + li { margin-top: 10px; }
+.offline-steps p { margin: 0; }
+.offline-why { color: var(--ink-soft); margin: 22px 0; }
+.offline-why summary { cursor: pointer; }
+.offline-why li + li { margin-top: 6px; }
+.offline-retry { border-top: 1px solid var(--line); padding-top: 18px; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.offline-retry-status { display: flex; align-items: center; gap: 8px; color: var(--ink-soft); font-size: 14px; }
+.offline-retry-dot { flex: 0 0 7px; height: 7px; border-radius: 50%; background: var(--amber); animation: offline-pulse 1.6s ease-in-out infinite; }
+.offline-retry-button { white-space: nowrap; }
+@keyframes offline-pulse { 50% { opacity: 0.3; } }
+@media (max-width: 480px) { .offline-retry { flex-wrap: wrap; } }

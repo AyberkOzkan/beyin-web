@@ -172,6 +172,21 @@ test("API converts server and connection errors and rejects external requests", 
   } finally { globalThis.fetch = original; }
 });
 
+test("GET and POST announce network failures before rejecting, without announcing HTTP errors", async () => {
+  await withKeyEnvironment(async ({ api }) => {
+    const failures = [];
+    document.addEventListener("beyin:network-error", () => failures.push("network"));
+    globalThis.fetch = async () => { throw new TypeError("offline"); };
+    for (const request of [() => api.get("/api/v1/network-event"), () => api.post("/api/v1/network-event")]) {
+      const before = failures.length;
+      await assert.rejects(request(), error => error.code === "network_error" && failures.length === before + 1);
+    }
+    globalThis.fetch = async () => new Response('{"error":{"code":"not_found"}}', { status: 404 });
+    await assert.rejects(api.get("/api/v1/http-event"), { code: "not_found" });
+    assert.equal(failures.length, 2);
+  });
+});
+
 test("requests long after the last input are marked as background, so they do not keep the server up", async () => {
   const originals = { fetch: globalThis.fetch, document: globalThis.document, now: Date.now };
   let now = 1000;

@@ -57,6 +57,7 @@ export async function get(path, params = {}) {
       headers: requestHeaders(previous?.etag ? { "If-None-Match": previous.etag } : {}),
     });
   } catch {
+    if (globalThis.document) document.dispatchEvent(new CustomEvent("beyin:network-error"));
     throw new ApiError("network_error", "network_error");
   }
   if (response.status === 304 && previous) return previous.data;
@@ -91,6 +92,7 @@ export async function post(path, body = {}) {
       headers: requestHeaders({ "Content-Type": "application/json", "X-Beyin-Web": "1" }), body: JSON.stringify(body),
     });
   } catch {
+    if (globalThis.document) document.dispatchEvent(new CustomEvent("beyin:network-error"));
     throw new ApiError("network_error", "network_error");
   }
   return parse(response);

@@ -51,8 +51,8 @@ class SettingsTests(PageTestCase):
         self.all(".settings-confirm button")[1].click()
         self.wait_for(".settings-stop-button").click()
         self.wait_for(".settings-danger").click()
-        self.assertEqual(self.text("#stopped-screen h1"), self.messages["settings.stopped.title"])
-        self.assertIn(self.messages["settings.stopped.message"], self.text("#stopped-screen"))
+        self.assertEqual(self.text('#offline-screen[data-state="stopped"] h1'), self.messages["offline.stopped.title"])
+        self.assertIn(self.messages["offline.stopped.lead"], self.text("#offline-screen"))
         self.assertFalse(self.driver.find_element("id", "shell").is_displayed())
         self.assertEqual(self.all(".settings-drawer[open]"), [])
 
