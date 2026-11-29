@@ -483,9 +483,12 @@ class LaunchTests(unittest.TestCase):
             self.assertLessEqual(server.server_port, port + 20)
 
     def test_browser_opening(self) -> None:
+        # The default browser path only: with an app window allowed, the real Edge or Chrome on this machine
+        # (WSL sees Windows' Edge; CI runners have Chrome) would be found and started. tests/install/test_app_window.py
+        # covers that path with its lookups replaced.
         address = "http://127.0.0.1:7373/?t=secret"
         with patch.dict(os.environ, {}, clear=True), patch("beyin_web.__main__.webbrowser.open") as browser:
-            open_address(address)
+            open_address(address, app_window=False)
             browser.assert_called_once_with(address)
         found = {"wslview": {"wslview": "/usr/bin/wslview", "rundll32.exe": "/mnt/c/WINDOWS/system32/rundll32.exe"},
                  "rundll32": {"rundll32.exe": "/mnt/c/WINDOWS/system32/rundll32.exe"}, "nothing": {}}
@@ -499,7 +502,7 @@ class LaunchTests(unittest.TestCase):
                 patch("beyin_web.__main__.shutil.which", side_effect=programs.get),
                 patch("beyin_web.__main__.subprocess.Popen") as process,
             ):
-                open_address(address)
+                open_address(address, app_window=False)
                 # explorer.exe is never used: it opens the Documents folder for an address that carries a token.
                 self.assertEqual(process.call_args.args[0], expected[case])
 
