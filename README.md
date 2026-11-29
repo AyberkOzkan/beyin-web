@@ -226,11 +226,11 @@ python3 upstream/beyin_v3_web.py --vault "/home/deniz/Beyin" durum
 ## Geliştirmek istersen
 
 ```sh
-python -m unittest discover -s tests -t .
-node --test tests/js
+python scripts/check.py quick
+python scripts/check.py full
 ```
 
-`tests/e2e/` altındaki tarayıcı testleri aynı Python komutuna dahildir; Selenium ve yerel Edge sürücüsü bulunmazsa atlanır. Ayrı çalıştırmak için `python -m unittest discover -s tests/e2e -t .`. Linux, macOS ve WSL'de gerekirse `python` yerine `python3`, Windows'ta `py -3` kullan. Testler gerçek bir vault okumaz ve dışarı ağ isteği yapmaz.
+Test düzeyleri, tarayıcı hazırlığı, kapsam ve CI için [Test rehberi](docs/TESTING.md). Linux, macOS ve WSL'de gerekirse `python` yerine `python3`, Windows'ta `py -3` kullan. Normal testler sentetik vault kullanır ve dışarı ağ isteği yapmaz; gerçek vault turu yalnızca açıkça seçilen `release` düzeyindedir.
 
 Sürüm paketi: `python3 scripts/build_release.py` her makinede aynı baytları veren ZIP'i ve `.sha256` dosyasını `dist/` altına yazar, sürümü ve özeti başlatıcıya işler. Sürüm sayfasındaki dosyalar bunlardır.
 
