@@ -554,6 +554,10 @@ def coverage_summary() -> Step:
 
 def main(argv: list[str] | None = None) -> int:
     """Select requested steps, print bounded results, and preserve the 0/1/3 contract."""
+    for stream in (sys.stdout, sys.stderr):
+        # A cp1252 console must not turn one unprintable character in a test name into a failed step.
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("level", choices=("quick", "full", "release"))
     parser.add_argument("--only", choices=("python", "node", "e2e", "tour", "install", "privacy"))
