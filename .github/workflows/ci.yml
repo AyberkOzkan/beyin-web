@@ -41,9 +41,15 @@ jobs:
         with:
           node-version: "24"
       - run: pip install -r tests/requirements.txt
-      - name: Cache local Edge driver
-        run: >-
-          python -c "from selenium import webdriver; o=webdriver.EdgeOptions(); o.add_argument('--headless=new'); webdriver.Edge(options=o).quit()"
+      # The Windows runner ships a matching Edge driver; tests read SE_EDGEDRIVER and never download one.
+      - name: Use the runner's Edge driver
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $driver = Join-Path $env:EDGEWEBDRIVER "msedgedriver.exe"
+          if (-not (Test-Path $driver)) { throw "Edge driver not found: $driver" }
+          & $driver --version
+          "SE_EDGEDRIVER=$driver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - run: python scripts/check.py full --strict --coverage
         env:
           BEYIN_WEB_TOUR_SHOTS: build/tour
