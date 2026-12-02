@@ -141,6 +141,11 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(self.record(relative).excerpt,
                          "Kalın ve ince, vurgu ve diğer; Çınar, takma ad, bağ ve api_key. İkinci satır.")
 
+    def test_excerpt_uses_alias_of_escaped_table_separator(self) -> None:
+        relative = "notes/excerpt-table.md"
+        (self.vault / relative).write_text("| [[hedef\\|takma ad]] ve [[öbür#Başlık]] |\n", encoding="utf-8")
+        self.assertEqual(self.record(relative).excerpt, "| takma ad ve öbür |")
+
     def test_excerpt_limit_and_empty_body(self) -> None:
         relative = "notes/long.md"
         for size in (239, 240, 241, 400):

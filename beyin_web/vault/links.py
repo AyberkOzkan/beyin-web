@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from types import MappingProxyType
 
-from beyin_web.vault.records import Record, classify
+from beyin_web.vault.records import Record, classify, wikilink_target
 from beyin_web.vault.scan import VaultSnapshot
 
 
@@ -74,7 +74,7 @@ def build_links(snapshot: VaultSnapshot) -> LinkIndex:
         targets: set[str] = set()
         missing: set[str] = set()
         for match in re.finditer(r"!?\[\[([^\[\]\r\n]+)\]\]", without_code(record.body)):
-            target = unicodedata.normalize("NFC", match[1].split("|", 1)[0].split("#", 1)[0].strip())
+            target = wikilink_target(match[1])
             if not target:
                 continue
             resolved = (paths if "/" in target else names).get(_target_key(target))

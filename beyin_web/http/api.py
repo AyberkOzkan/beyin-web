@@ -29,7 +29,7 @@ from beyin_web.runtime.beyin_cli import RuntimeUnavailable, health_summary
 from beyin_web.runtime.beyin_cli import relative_companion_dir
 from beyin_web.vault.companion import Companion, SessionCard, load_companion
 from beyin_web.vault.links import LinkIndex, build_links, without_code
-from beyin_web.vault.records import Record, classify, make_rid
+from beyin_web.vault.records import Record, classify, make_rid, wikilink_target
 from beyin_web.vault.scan import VaultSnapshot
 from beyin_web.vault.sensitive import sensitive_path
 from beyin_web.vault.writer import VaultWriter, WriteConflict
@@ -74,9 +74,8 @@ def _path_key(value: str) -> str:
 
 
 def _targets(body: str) -> tuple[str, ...]:
-    return tuple(sorted({unicodedata.normalize("NFC", match[1].split("|", 1)[0].split("#", 1)[0].strip())
-                         for match in re.finditer(r"!?\[\[([^\[\]\r\n]+)\]\]", without_code(body))
-                         if match[1].split("|", 1)[0].split("#", 1)[0].strip()}))
+    return tuple(sorted({target for match in re.finditer(r"!?\[\[([^\[\]\r\n]+)\]\]", without_code(body))
+                         if (target := wikilink_target(match[1]))}))
 
 
 def _warnings(warnings: tuple[str, ...]) -> list[dict[str, object]]:

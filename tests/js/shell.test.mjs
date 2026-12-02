@@ -134,6 +134,15 @@ test("wikilinks resolve targets, aliases, headings and private or unknown target
   assert.equal(resolveWikilink("constructor", links).rid, null);
 });
 
+test("wikilinks inside a table use the escaped alias separator", () => {
+  const links = { Atlas: "abc" };
+  assert.deepEqual(resolveWikilink("Atlas\\|Ad", links), { label: "Ad", rid: "abc" });
+  assert.deepEqual(resolveWikilink("Atlas#Amaç\\|Ad", links), { label: "Ad", rid: "abc" });
+  const html = renderMarkdown("| Not | Durum |\n|---|---|\n| [[Atlas\\|Ad]] | açık |\n", links);
+  assert.match(html, /<td><a class="wikilink" href="#\/not\/abc">Ad<\/a><\/td>/);
+  assert.match(html, /<td>açık<\/td>/);
+});
+
 test("Markdown escapes hostile HTML and attributes, blocks remote images and uses CSP-safe tables", () => {
   const html = renderMarkdown(messages["showcase.markdownBody"], { Atlas: "abc" });
   assert.doesNotMatch(html, /<script\b|<style\b|\sstyle=|<img\b/i);

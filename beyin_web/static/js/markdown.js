@@ -3,7 +3,8 @@
 import markdownit from "../vendor/markdown-it.esm.min.js";
 
 export function resolveWikilink(source, wikilinks = {}) {
-  const [target, ...alias] = source.split("|");
+  // Inside a Markdown table Obsidian escapes the alias separator as "\|".
+  const [target, ...alias] = source.replaceAll("\\|", "|").split("|");
   const name = target.split("#")[0].trim().normalize("NFC");
   const rid = Object.hasOwn(wikilinks, name) ? wikilinks[name] : null;
   return { label: alias.length ? alias.join("|") : target, rid: typeof rid === "string" ? rid : null };

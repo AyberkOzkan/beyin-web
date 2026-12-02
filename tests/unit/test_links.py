@@ -8,6 +8,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
+from beyin_web.http.api import _targets
 from beyin_web.vault.links import LinkIndex, build_links
 from beyin_web.vault.records import make_rid
 from beyin_web.vault.scan import MarkdownSource
@@ -51,6 +52,19 @@ class LinkTests(unittest.TestCase):
         ))
         self.assertEqual(links.unresolved[source], ("missing",))
         self.assertNotIn(source, links.incoming[source])
+
+    def test_table_alias_with_escaped_separator_resolves(self) -> None:
+        body = ("| Not | Durum |\n|---|---|\n"
+                "| [[kavram-bir\\|Birinci]] | [[tasks/atlas-a2.md#Heading\\|Görev]] |\n"
+                "| [[missing\\|Takma]] | ok |\n")
+        self.write("notes/table.md", body)
+        links = build_links(self.source.snapshot())
+        source = make_rid("notes/table.md")
+        self.assertEqual(links.outgoing[source], (
+            make_rid("knowledge/concepts/kavram-bir.md"), make_rid("tasks/atlas-a2.md"),
+        ))
+        self.assertEqual(links.unresolved[source], ("missing",))
+        self.assertEqual(_targets(body), ("kavram-bir", "missing", "tasks/atlas-a2.md"))
 
     def test_turkish_case_and_unicode_normalization(self) -> None:
         self.write("notes/turkish.md", "[[ÇINAR PROJESİ]] [[" + unicodedata.normalize("NFD", "Çınar Projesi.md") + "]]")

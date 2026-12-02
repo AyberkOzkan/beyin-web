@@ -2,6 +2,8 @@
 
 ## Yayımlanmamış
 
+- Düzeltme: Tablo içindeki takma adlı bağlantılar (Obsidian'ın tabloda yazdığı `[[Not\|takma ad]]` biçimi) kırık sayılıyordu; hedef artık doğru okunuyor, bağlantı not sayfasında, geri bağlantılarda ve Grafik'te çalışıyor.
+
 - Düzeltme: Ana Sayfa açılırken içerik gelince aşağı kayıyordu (gerçek bir vault'ta yaklaşık 100 piksel); kartlar artık yüklenirken dolu yüksekliklerini ayırıyor. Raporlar, Hedefler, Günlükler ve Projeler de yüklenirken yerinden oynamıyor; Günlükler'de oturum kartları artık zaman çizgisinin altında.
 
 - Sunucu kapanınca yeniden açma adımlarını gösteren bağlantı ekranı eklendi; aynı oturum geri gelirse sayfa kendiliğinden devam eder. Ekran, sunucu kapalıyken sayfa yenilendiğinde de açılır.

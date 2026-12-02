@@ -145,12 +145,26 @@ def _excerpt(body: str) -> str:
     return result[:239].rstrip() + "…" if len(result) > 240 else result
 
 
+def split_wikilink(inner: str) -> tuple[str, str | None]:
+    """Split the text between ``[[`` and ``]]`` into target and alias.
+
+    Inside a Markdown table Obsidian writes the alias separator as ``\\|``;
+    it means the same as ``|`` everywhere.
+    """
+    target, separator, alias = inner.replace("\\|", "|").partition("|")
+    return target, alias if separator else None
+
+
+def wikilink_target(inner: str) -> str:
+    return unicodedata.normalize("NFC", split_wikilink(inner)[0].split("#", 1)[0].strip())
+
+
 def _plain_markdown(result: str) -> str:
-    result = re.sub(
-        r"!?\[\[([^\[\]]+)\]\]",
-        lambda match: match[1].split("|", 1)[1] if "|" in match[1] else match[1].split("#", 1)[0],
-        result,
-    )
+    def label(match: re.Match[str]) -> str:
+        target, alias = split_wikilink(match[1])
+        return alias if alias is not None else target.split("#", 1)[0]
+
+    result = re.sub(r"!?\[\[([^\[\]]+)\]\]", label, result)
     if "]" in result:
         result = re.sub(r"!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)", r"\1", result)
         result = re.sub(r"!?\[([^\]]+)\]\[[^\]]*\]", r"\1", result)
