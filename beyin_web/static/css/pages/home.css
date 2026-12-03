@@ -9,10 +9,9 @@
 .home-welcome-aside { display: flex; align-items: center; justify-content: flex-end; gap: 20px; flex: 0 1 42%; min-width: 0; }
 /* The drawing is part of the page, not a picture in a box: it is larger than its row and reaches into the margins around it. */
 .home-welcome .illustration { height: clamp(132px, 8.4vw, 210px); width: auto; max-width: none; flex-shrink: 0; margin: -22px -4px -14px 0; }
-.home-welcome-aside:has(.illustration) blockquote { margin-left: -30px; position: relative; }
 /* The quote keeps a readable measure; on a narrow row the drawing gives way, not the words. */
 .home-welcome-aside:has(.illustration) .illustration { flex-shrink: 1; min-width: 0; object-fit: contain; object-position: right center; }
-.home-welcome-aside:has(.illustration) blockquote { flex: 0 0 auto; width: 190px; }
+.home-welcome-aside:has(.illustration) blockquote { margin-left: -30px; position: relative; flex: 0 0 auto; width: 190px; }
 .home-welcome blockquote { margin: 0; max-width: 220px; text-align: right; font-size: 14px; font-style: italic; color: var(--ink-soft); }
 .home-summary, .home-middle, .home-bottom { display: grid; gap: var(--gap); }
 .home-summary { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }

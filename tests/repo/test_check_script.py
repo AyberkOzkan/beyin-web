@@ -2,11 +2,19 @@
 # Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 from __future__ import annotations
 
+import argparse
+import io
+import json
+import subprocess
+import tempfile
 import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
 
 from scripts.check import (
     Counts, Step, exit_code, markdown_summary, merge_browser_coverage, parse_node,
-    parse_unittest, short_errors, summarise_counts, windows_to_wsl,
+    main, parse_unittest, run_lint, short_errors, summarise_counts, windows_to_wsl,
 )
 
 
@@ -147,6 +155,147 @@ FAILED (errors=1, skipped=1)
         self.assertEqual(windows_to_wsl("D:/space here/vault"), "/mnt/d/space here/vault")
         for path in ("relative", "/home/user/vault", r"\\server\vault", "C:relative"):
             self.assertIsNone(windows_to_wsl(path))
+
+
+class LintTests(unittest.TestCase):
+    entries = (
+        "node_modules/eslint/bin/eslint.js",
+        "node_modules/stylelint/bin/stylelint.mjs",
+        "node_modules/html-validate/bin/html-validate.mjs",
+    )
+
+    def setUp(self) -> None:
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.root = Path(folder)
+        for entry in self.entries:
+            path = self.root / entry
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        self.enterContext(patch("scripts.check.ROOT", self.root))
+        self.node = self.enterContext(patch("scripts.check.shutil.which", return_value="node"))
+        self.enterContext(patch.dict("os.environ", {"GITHUB_STEP_SUMMARY": ""}))
+        self.reports = [
+            [{"filePath": "beyin_web/static/js/main.js", "messages": []}],
+            [{"source": "beyin_web/static/css/pages/home.css", "warnings": [],
+              "parseErrors": [], "invalidOptionWarnings": []}],
+            [{"filePath": "beyin_web/static/index.html", "messages": []}],
+        ]
+        self.process = self.enterContext(patch("scripts.check.subprocess.run"))
+        self.args = argparse.Namespace(strict=False, verbose=False)
+
+    def prepare_reports(self, codes: tuple[int, int, int] = (0, 0, 0)) -> None:
+        self.process.side_effect = [
+            subprocess.CompletedProcess([], code, stdout=json.dumps(report))
+            for report, code in zip(self.reports, codes)
+        ]
+
+    def test_missing_tools_are_optional_unless_strict(self) -> None:
+        for entry in self.entries:
+            with self.subTest(entry=entry):
+                path = self.root / entry
+                path.unlink()
+                for strict in (False, True):
+                    self.args.strict = strict
+                    step = run_lint(self.args, {})
+                    self.assertEqual(step.status, "unavailable" if strict else "n/a")
+                    self.assertEqual(step.detail, "araçlar kurulu değil: npm ci")
+                    self.assertEqual(exit_code([step], strict), 1 if strict else 0)
+                    with redirect_stdout(io.StringIO()) as output:
+                        code = main(["quick", "--only", "lint"] + (["--strict"] if strict else []))
+                    self.assertEqual(code, 1 if strict else 0)
+                    self.assertIn("lint  ", output.getvalue())
+                path.touch()
+        self.process.assert_not_called()
+
+    def test_missing_node_is_optional_unless_strict(self) -> None:
+        self.node.return_value = None
+        for strict in (False, True):
+            self.args.strict = strict
+            step = run_lint(self.args, {})
+            self.assertEqual(step.status, "unavailable" if strict else "n/a")
+            self.assertEqual(exit_code([step], strict), 1 if strict else 0)
+        self.process.assert_not_called()
+
+    def test_missing_node_modules_does_not_start_tools(self) -> None:
+        with patch("scripts.check.Path.is_dir", return_value=False):
+            self.assertEqual(run_lint(self.args, {}).status, "n/a")
+        self.process.assert_not_called()
+
+    def test_clean_reports_pass_and_use_local_entry_points(self) -> None:
+        self.prepare_reports()
+        step = run_lint(self.args, {})
+        self.assertEqual(step.status, "passed")
+        self.assertEqual(step.detail, "eslint 0  stylelint 0  html-validate 0")
+        self.assertEqual(step.errors, [])
+        commands = [call.args[0] for call in self.process.call_args_list]
+        self.assertEqual(commands, [
+            ["node", self.entries[0], "beyin_web/static", "--format", "json"],
+            ["node", self.entries[1], "beyin_web/static/**/*.css", "--formatter", "json"],
+            ["node", self.entries[2], "beyin_web/static", "--ext", ".html", "--formatter", "json"],
+        ])
+        self.assertTrue(all(call.kwargs["cwd"] == self.root for call in self.process.call_args_list))
+
+    def test_each_tool_finding_fails_with_file_line_and_rule(self) -> None:
+        for index, (field, diagnostic, expected) in enumerate((
+            ("messages", {"line": 8, "ruleId": "no-unused-vars", "message": "Unused import"},
+             "beyin_web/static/js/main.js:8 no-unused-vars Unused import"),
+            ("warnings", {"line": 15, "rule": "no-duplicate-selectors", "text": "Duplicate selector"},
+             "beyin_web/static/css/pages/home.css:15 no-duplicate-selectors Duplicate selector"),
+            ("messages", {"line": 28, "ruleId": "wcag/h30", "message": "Missing link text"},
+             "beyin_web/static/index.html:28 wcag/h30 Missing link text"),
+        )):
+            with self.subTest(tool=index):
+                self.reports[index][0][field] = [diagnostic]
+                codes = tuple(1 if i == index else 0 for i in range(3))
+                self.prepare_reports(codes)
+                step = run_lint(self.args, {})
+                self.assertEqual(step.status, "failed")
+                self.assertIn(expected, step.errors)
+                self.assertEqual(exit_code([step]), 1)
+                self.reports[index][0][field] = []
+
+    def test_crash_or_invalid_report_fails_and_keeps_diagnostics(self) -> None:
+        for output in ("Error: checker crashed\ntrace line", "{}", '[{"messages": []}]'):
+            with self.subTest(output=output):
+                self.prepare_reports()
+                self.process.side_effect = [
+                    subprocess.CompletedProcess([], 2, stdout=output),
+                    subprocess.CompletedProcess([], 0, stdout=json.dumps(self.reports[1])),
+                    subprocess.CompletedProcess([], 0, stdout=json.dumps(self.reports[2])),
+                ]
+                step = run_lint(self.args, {})
+                self.assertEqual(step.status, "failed")
+                self.assertIn(output, "\n".join(short_errors(step.errors)))
+                self.assertIn("eslint error", step.detail)
+
+    def test_nonzero_exit_without_findings_fails(self) -> None:
+        self.prepare_reports((0, 2, 0))
+        step = run_lint(self.args, {})
+        self.assertEqual(step.status, "failed")
+        self.assertIn("stylelint: exited with code 2 without findings", "\n".join(step.errors))
+
+    def test_lint_runs_after_node_at_every_level(self) -> None:
+        for level in ("quick", "full", "release"):
+            with self.subTest(level=level):
+                order: list[str] = []
+                with (
+                    patch("scripts.check.run_python", return_value=[]),
+                    patch("scripts.check.run_node", side_effect=lambda *_: order.append("node") or Step("node")),
+                    patch("scripts.check.run_lint", side_effect=lambda *_: order.append("lint") or Step("lint")),
+                    patch("scripts.check.run_wsl", return_value=Step("wsl")),
+                    patch("scripts.check.run_real_tour", return_value=Step("tour")),
+                    patch("scripts.check.run_privacy", return_value=Step("privacy")),
+                    redirect_stdout(io.StringIO()),
+                ):
+                    self.assertEqual(main([level]), 0)
+                self.assertEqual(order, ["node", "lint"])
+        self.process.assert_not_called()
+
+    def test_no_node_skips_lint_even_when_selected(self) -> None:
+        for only in ([], ["--only", "lint"]):
+            with patch("scripts.check.run_python", return_value=[]), redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["quick", "--no-node", *only]), 0)
+        self.process.assert_not_called()
 
 
 class BrowserCoverageTests(unittest.TestCase):

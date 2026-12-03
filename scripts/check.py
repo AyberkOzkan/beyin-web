@@ -8,6 +8,7 @@ import importlib
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -331,6 +332,68 @@ def run_node(args: argparse.Namespace, env: dict[str, str]) -> Step:
     return summarise_counts("node", counts, seconds=seconds)
 
 
+def lint_findings(tool: str, output: str) -> list[str]:
+    """Read JSON diagnostics without treating malformed tool output as success."""
+    report = json.loads(output.lstrip("\ufeff"))
+    if not isinstance(report, list):
+        raise ValueError("expected a JSON result list")
+    errors: list[str] = []
+    for result in report:
+        if not isinstance(result, dict):
+            raise ValueError("expected a JSON file result")
+        path = result.get("source" if tool == "stylelint" else "filePath")
+        messages = result.get("warnings" if tool == "stylelint" else "messages")
+        if not isinstance(path, str) or not isinstance(messages, list):
+            raise ValueError("expected a file path and diagnostic list")
+        if tool == "stylelint":
+            for key in ("parseErrors", "invalidOptionWarnings"):
+                extra = result.get(key, [])
+                if not isinstance(extra, list):
+                    raise ValueError("expected a diagnostic list")
+                messages = messages + extra
+        for message in messages:
+            if not isinstance(message, dict):
+                raise ValueError("expected a JSON diagnostic")
+            text = message.get("text" if tool == "stylelint" else "message")
+            if not isinstance(text, str):
+                raise ValueError("expected a diagnostic message")
+            rule = message.get("rule" if tool == "stylelint" else
+                               "ruleId") or "parse-error"
+            errors.append(f"{path}:{message.get('line') or 0} {rule} {text}")
+    return errors
+
+
+def run_lint(args: argparse.Namespace, env: dict[str, str]) -> Step:
+    """Run the installed static checkers offline, in a fixed order."""
+    tools = (
+        ("eslint", "node_modules/eslint/bin/eslint.js", ["beyin_web/static", "--format", "json"]),
+        ("stylelint", "node_modules/stylelint/bin/stylelint.mjs", ["beyin_web/static/**/*.css", "--formatter", "json"]),
+        ("html-validate", "node_modules/html-validate/bin/html-validate.mjs",
+         ["beyin_web/static", "--ext", ".html", "--formatter", "json"]),
+    )
+    started = time.monotonic()
+    if (not (ROOT / "node_modules").is_dir()
+            or any(not (ROOT / entry).is_file() for _, entry, _ in tools)
+            or shutil.which("node", path=env.get("PATH")) is None):
+        return Step("lint", "unavailable" if args.strict else "n/a",
+                    "araçlar kurulu değil: npm ci", time.monotonic() - started)
+    details, errors = [], []
+    for name, entry, arguments in tools:
+        output, code, _ = run_command(["node", entry, *arguments], env, args.verbose)
+        try:
+            findings = lint_findings(name, output)
+        except ValueError as error:
+            details.append(f"{name} error")
+            errors.append(f"{name}: invalid JSON report ({error})\n{output}")
+            continue
+        details.append(f"{name} {len(findings)}")
+        errors.extend(findings)
+        if code and not findings:
+            errors.append(f"{name}: exited with code {code} without findings\n{output}")
+    return Step("lint", "failed" if errors else "passed", "  ".join(details),
+                time.monotonic() - started, errors)
+
+
 def windows_to_wsl(value: str) -> str | None:
     """Accept absolute drive paths only; never interpret UNC or relative paths."""
     path = PureWindowsPath(value)
@@ -560,7 +623,7 @@ def main(argv: list[str] | None = None) -> int:
             stream.reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("level", choices=("quick", "full", "release"))
-    parser.add_argument("--only", choices=("python", "node", "e2e", "tour", "install", "privacy"))
+    parser.add_argument("--only", choices=("python", "node", "lint", "e2e", "tour", "install", "privacy"))
     parser.add_argument("--strict", action="store_true")
     parser.add_argument("--coverage", action="store_true")
     parser.add_argument("--vault")
@@ -602,6 +665,8 @@ def main(argv: list[str] | None = None) -> int:
             perform("python", lambda: run_python(args, env, e2e_only=args.only == "e2e"))
         if args.only in (None, "node") and not args.no_node:
             perform("node", lambda: run_node(args, env))
+        if args.only in (None, "lint") and not args.no_node:
+            perform("lint", lambda: run_lint(args, env))
         if args.level == "release" or args.only in ("install", "tour", "privacy"):
             if args.only is None:
                 perform("wsl", lambda: run_wsl(args, env))

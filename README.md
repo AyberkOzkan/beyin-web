@@ -233,6 +233,8 @@ python3 upstream/beyin_v3_web.py --vault "/home/deniz/Beyin" durum
 
 ## Geliştirmek istersen
 
+Statik denetim için önce bir kez `npm ci` çalıştır (Node 20+); ayrıntı [Test rehberinde](docs/TESTING.md#statik-denetim).
+
 ```sh
 python scripts/check.py quick
 python scripts/check.py full

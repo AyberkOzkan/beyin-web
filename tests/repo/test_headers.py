@@ -37,7 +37,7 @@ class HeaderTests(unittest.TestCase):
         sources = [
             name
             for name in self.tracked
-            if name.startswith(SOURCE_ROOTS)
+            if (name.startswith(SOURCE_ROOTS) or name == "eslint.config.mjs")
             and not name.startswith(EXCLUDED_ROOTS)
             and (Path(name).suffix in SOURCE_SUFFIXES or name == "scripts/beyin-web")
         ]

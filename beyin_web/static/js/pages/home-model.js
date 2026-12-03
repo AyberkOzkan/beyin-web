@@ -46,7 +46,7 @@ export function sinceSummary(data, t) {
 const SINCE_KEY = "beyin-web.home.since";
 const LAST_VISIT_KEY = "beyin-web.home.lastVisit";
 
-export function visitWindow(local, session, now) {
+export function visitWindow(local, session) {
   try {
     const stored = session.getItem(SINCE_KEY);
     if (stored !== null) return { since: stored === "none" ? null : stored };

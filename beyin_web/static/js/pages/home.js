@@ -259,7 +259,7 @@ export function render(root) {
     sinceExpanded: false, pending: false, reload: false };
   active = state;
   state.since = null;
-  try { state.since = visitWindow(window.localStorage, window.sessionStorage, new Date()).since; } catch { /* storage is optional */ }
+  try { state.since = visitWindow(window.localStorage, window.sessionStorage).since; } catch { /* storage is optional */ }
   recordVisit();
   const summary = el("div", { class: "home-summary" });
   const middle = el("div", { class: "home-middle" });

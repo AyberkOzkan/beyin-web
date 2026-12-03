@@ -71,14 +71,14 @@ const lastVisitKey = "beyin-web.home.lastVisit";
 
 test("visit window stays at the first visit until a new session", () => {
   const local = storage(), session = storage();
-  assert.deepEqual(visitWindow(local, session, now), { since: null });
+  assert.deepEqual(visitWindow(local, session), { since: null });
   assert.equal(session.getItem(sinceKey), "none");
   markVisit(local, now);
-  assert.deepEqual(visitWindow(local, session, now), { since: null });
+  assert.deepEqual(visitWindow(local, session), { since: null });
   const nextSession = storage();
-  assert.deepEqual(visitWindow(local, nextSession, now), { since: now.toISOString() });
+  assert.deepEqual(visitWindow(local, nextSession), { since: now.toISOString() });
   markVisit(local, new Date(now.getTime() + 3600000));
-  assert.deepEqual(visitWindow(local, nextSession, now), { since: now.toISOString() });
+  assert.deepEqual(visitWindow(local, nextSession), { since: now.toISOString() });
   assert.equal(nextSession.getItem(sinceKey), now.toISOString());
 });
 
@@ -88,9 +88,9 @@ test("visit window and markVisit tolerate every storage failure", () => {
   const brokenWrite = { getItem: () => null, setItem: fail };
   for (const [local, session] of [[brokenRead, storage()], [storage(), brokenRead],
     [storage({ [lastVisitKey]: now.toISOString() }), brokenWrite], [undefined, storage()], [storage(), undefined]]) {
-    assert.deepEqual(visitWindow(local, session, now), { since: null });
+    assert.deepEqual(visitWindow(local, session), { since: null });
   }
-  assert.deepEqual(visitWindow(brokenRead, storage({ [sinceKey]: now.toISOString() }), now), { since: now.toISOString() });
+  assert.deepEqual(visitWindow(brokenRead, storage({ [sinceKey]: now.toISOString() })), { since: now.toISOString() });
   assert.doesNotThrow(() => markVisit(brokenWrite, now));
   assert.doesNotThrow(() => markVisit(undefined, now));
 });

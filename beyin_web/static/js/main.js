@@ -5,7 +5,7 @@ import { LANGUAGES, chooseLanguage, storedLanguage, setMessages, t, formatDate, 
 import { el, icon, prepareIcons } from "./dom.js";
 import { parseRoute, consumeQuiet } from "./router.js";
 import { navigationIndex, shouldFocusMain, preserveFocus } from "./accessibility.js";
-import { errorState, statusDot, skeleton, illustrationSlot, setDrawings, setReadOnly, obsidianTarget } from "./components/index.js";
+import { statusDot, illustrationSlot, setDrawings, setReadOnly, obsidianTarget } from "./components/index.js";
 import { healthDrawer } from "./components/health-drawer.js";
 import { settingsDrawer } from "./components/settings-drawer.js";
 import { doodleLayer } from "./components/doodles.js";

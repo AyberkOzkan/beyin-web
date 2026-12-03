@@ -20,14 +20,13 @@
 .journal-day-navigation, .journal-month-heading .row { flex-wrap: nowrap; gap: 4px; }
 .journal-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px 2px; margin-top: 20px; text-align: center; }
 .journal-weekday { color: var(--ink-soft); font-size: 13px; margin-bottom: 6px; }
-.journal-calendar-day { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; color: var(--ink); text-decoration: none; }
 .journal-day-number { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; border: 1px solid transparent; }
 .journal-day-dot { width: 4px; height: 4px; border-radius: 50%; background: var(--sage-deep); }
 .journal-tone-0 { background: var(--line); }
 .journal-tone-1 { background: color-mix(in srgb, var(--sage) 30%, var(--card)); }
 .journal-tone-2 { background: var(--sage); }
 .journal-tone-3 { background: var(--sage-deep); }
-.journal-calendar-day { background: transparent; }
+.journal-calendar-day { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; color: var(--ink); text-decoration: none; background: transparent; }
 .journal-calendar-day.journal-tone-1 .journal-day-number { background: color-mix(in srgb, var(--sage) 15%, var(--card)); }
 .journal-calendar-day.journal-tone-2 .journal-day-number { background: color-mix(in srgb, var(--sage) 50%, var(--card)); }
 .journal-calendar-day.journal-tone-3 .journal-day-number { background: var(--sage); }

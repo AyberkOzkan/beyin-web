@@ -1,5 +1,9 @@
 # Değişiklikler
 
+## Yayımlanmamış
+
+- Geliştirme tarafında JS, CSS ve HTML statik denetimi (ESLint, Stylelint, html-validate) CI'da koşuyor; uygulamanın kendisine bağımlılık eklenmedi.
+
 ## 0.3.0 (2026-12-03)
 
 - Düzeltme: Tablo içindeki takma adlı bağlantılar (Obsidian'ın tabloda yazdığı `[[Not\|takma ad]]` biçimi) kırık sayılıyordu; hedef artık doğru okunuyor, bağlantı not sayfasında, geri bağlantılarda ve Grafik'te çalışıyor.

@@ -6,12 +6,12 @@ Windows'ta `python` yerine `py -3`, Linux/macOS'ta `python3` kullanılabilir.
 
 | Düzey | Ne zaman | İçerik |
 | --- | --- | --- |
-| `python scripts/check.py quick` | Her değişiklikte | Python unit, API, kurulum ve depo testleri; Node testleri |
+| `python scripts/check.py quick` | Her değişiklikte | Python unit, API, kurulum ve depo testleri; Node testleri ve statik denetim |
 | `python scripts/check.py full` | Her paket alımında | quick + Edge tarayıcı testleri ve sentetik vault arayüz turu |
 | `python scripts/check.py release --vault VAULT` | Push'tan önce | full + Linux quick, kurulum duman testi, gerçek vault turu, özel sözcük/geçmiş denetimi |
 
-`--only python|node|e2e|tour|install|privacy` tek adımı seçer. `--no-node` Node'u
-atlar; `--verbose` bütün çıktıyı gösterir. `--durations 10` Python 3.12+'da en yavaş
+`--only python|node|lint|e2e|tour|install|privacy` tek adımı seçer. `--no-node` Node'u
+ve statik denetimi atlar; `--verbose` bütün çıktıyı gösterir. `--durations 10` Python 3.12+'da en yavaş
 testleri gösterir (3.11'de yok sayılır). Düzey argümanı her zaman gereklidir.
 `--only python`, tarayıcı dışındaki Python testlerini çalıştırır.
 
@@ -20,6 +20,42 @@ Son satır `check: passed`, `check: FAILED` veya `check: UNAVAILABLE` olur.
 CI bu seçeneği kullanır. Başka platforma ait testlerin ve quick/full'daki
 release duman testinin atlanması eksik sayılmaz; full'da atlanan tarayıcı testi eksiktir.
 `scripts/gate.ps1` aynı sonucu `gate:` son satırıyla veren Windows sarmalayıcısıdır.
+
+## Statik denetim
+
+ESLint, `beyin_web/static/**/*.js` dosyalarında önerilen hata kurallarını uygular;
+tarayıcı globalleri ve `sw.js` için ayrıca service worker globalleri tanımlıdır.
+Stylelint önerilen hata kurallarıyla `beyin_web/static/**/*.css` dosyalarını,
+html-validate önerilen kurallarla `beyin_web/static` altındaki yalnızca `.html`
+dosyalarını denetler. ESLint ve Stylelint, `static/vendor/` dosyalarını dışarıda
+bırakır. Testler ve betikler bu statik denetime dahil değildir; biçim ve üslup
+kuralları eklenmez.
+
+Araçları yalnızca geliştirici makinesinde depo kökünde bir kez kurun (Node 20+;
+CI Node 24 kullanır):
+
+```sh
+npm ci
+python scripts/check.py quick --only lint
+```
+
+Uygulama bağımlılıksızdır; bu geliştirme araçları kullanıcıya giden ZIP'e girmez.
+`lint`, quick/full/release düzeylerinin hepsinde Node testlerinden sonra çalışır.
+Kurulumdan sonra araçlar yerel giriş dosyalarından `node` ile sırayla çağrılır;
+denetim ağ kullanmaz ve `npx` çalıştırmaz. Özet her aracın bulgu sayısını gösterir;
+bulgular dosya, satır, kural ve iletiyle raporlanır. Bulgu veya araç çökmesi
+adımı `failed` yapar.
+
+Stylelint'in `no-descending-specificity` kuralı kapalıdır: bileşen ve sayfa
+dosyalarına bölünmüş CSS'te seçicilerin dosya içindeki sırasına dair 41 bulgu
+verdi ve hiçbiri hata değildi.
+
+`node_modules/`, araç giriş dosyalarından biri veya `node` yoksa adım `n/a`
+olur ve kapıyı düşürmez; açıklaması `araçlar kurulu değil: npm ci` olur.
+`--strict` ile aynı eksiklik `unavailable` ve çıkış kodu 1 üretir.
+CI her iki işte `npm ci --no-audit --no-fund` ile araçları kurar ve `--strict`
+kullanır; eksik kurulum işi kırar. `--no-node`, `--only lint` ile birlikte de
+statik denetimi atlar.
 
 ## Yeni test nereye yazılır?
 
@@ -116,18 +152,29 @@ runtime dependencies; Selenium and coverage are test tools. On Windows replace
 
 | Level | When | Includes |
 | --- | --- | --- |
-| `python scripts/check.py quick` | Every change | Python unit, API, installation and repository tests; Node |
+| `python scripts/check.py quick` | Every change | Python unit, API, installation and repository tests; Node and static analysis |
 | `python scripts/check.py full` | Every package intake | quick + Edge browser tests and the synthetic vault UI tour |
 | `python scripts/check.py release --vault VAULT` | Before pushing | full + Linux quick, installation smoke, real vault tour and private word/history audit |
 
-Select one step with `--only python|node|e2e|tour|install|privacy`; a level is still
-required. `--only python` excludes browser tests. `--no-node` omits Node;
+Select one step with `--only python|node|lint|e2e|tour|install|privacy`; a level is still
+required. `--only python` excludes browser tests. `--no-node` omits Node and static analysis;
 `--verbose` prints all output; `--durations 10` lists slow tests on Python 3.12+
 and is ignored on 3.11. The final line is `check: passed`, `check: FAILED` or
 `check: UNAVAILABLE`, with exit codes 0, 1 and 3. `--strict` converts missing
 checks to exit code 1 and is used in CI. Other-platform skips and the release-only
 smoke skip in quick/full are expected; skipped browser tests in full are missing.
 The Windows `scripts/gate.ps1` wrapper preserves its `gate:` final line.
+
+Install the development-only static tools once with `npm ci` (Node 20+), then use
+`python scripts/check.py quick --only lint`, or any level to run lint after Node.
+ESLint checks application JavaScript, Stylelint checks CSS (both exclude vendor
+files), and html-validate checks HTML. Tests and scripts are outside this scope.
+Only recommended error checks are used; `no-descending-specificity` is disabled
+because its 41 findings concerned selector order in component/page CSS and none
+was a defect. Missing tools or Node produce `n/a`, or `unavailable` with exit code
+1 under `--strict`. Findings and tool crashes fail the step. Both CI jobs install
+the tools with `npm ci --no-audit --no-fund` before strict checks. The application
+remains dependency-free and release ZIPs exclude these tools.
 
 | Directory | Put new tests here when they cover… |
 | --- | --- |
