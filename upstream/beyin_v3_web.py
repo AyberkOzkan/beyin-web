@@ -12,7 +12,7 @@ verileni okur), SHA-256 ozetini dogrular, durum klasorunde web/<surum>/ altina a
 Vault'a hicbir sey yazilmaz; `kur` cagrilmadikca ag istegi yapilmaz. `beyin.py` bu alt komutu tanimadan
 once dosya tek basina da calisir:
 
-    python3 beyin_v3_web.py --vault ~/Beyin kur --paket beyin-web-0.2.2.zip
+    python3 beyin_v3_web.py --vault ~/Beyin kur --paket beyin-web-0.3.0.zip
 """
 import argparse
 import hashlib
@@ -31,8 +31,8 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
 
-VERSION = '0.2.2'
-SHA256 = 'fc41480b9288c4483de457a443e919b45361e5192b8fd6817a23fea8d23633a2'
+VERSION = '0.3.0'
+SHA256 = 'e6a3796612026f8c6fe8da408fdf2f43e1536ab7fb72228209e9584875e78da8'
 URL = 'https://github.com/AyberkOzkan/beyin-web/releases/download/v{version}/beyin-web-{version}.zip'
 FOLDER = 'web'
 STATE_FILE = 'web.json'

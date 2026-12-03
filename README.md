@@ -2,7 +2,7 @@
 
 **Beyin yazar, sen okursun.** beyin-web, [avenoxbeyin](https://github.com/avenoxai/avenoxbeyin) (Beyin) kurulu bir vault'u tarayıcıda açan küçük bir arayüz. Ajanının zamanla biriktirdiği projeler, görevler, iş kayıtları ve hafıza (kararlar dâhil) dosyaları dosya ağacının içinde kaybolmasın diye var: hepsini Obsidian bilmeden gezilebilen sade sayfalara dizer.
 
-Sürüm 0.2.2 · [Neler değişti](CHANGELOG.md) · [Kurulum rehberi](docs/INSTALL.md) · MIT
+Sürüm 0.3.0 · [Neler değişti](CHANGELOG.md) · [Kurulum rehberi](docs/INSTALL.md) · MIT
 
 ![Arayüzde kısa bir gezinti: Ana Sayfa, Projeler, Günlükler, Grafik, arama ve Hedefler](docs/img/demo.gif)
 
@@ -28,7 +28,7 @@ Rehber ajana adım adım ne yapacağını söyler: uygun Python'u arar, son sür
 
 ### Kendin kur
 
-[Sürümler sayfasından](https://github.com/AyberkOzkan/beyin-web/releases/latest) `beyin-web-0.2.2.zip`'i indir. İstersen yanındaki `.sha256` dosyasıyla indirdiğin paketin bozulmadığını kontrol edebilirsin. ZIP'i bir yere aç, o klasörde bir terminal aç ve kendi vault yolunla:
+[Sürümler sayfasından](https://github.com/AyberkOzkan/beyin-web/releases/latest) `beyin-web-0.3.0.zip`'i indir. İstersen yanındaki `.sha256` dosyasıyla indirdiğin paketin bozulmadığını kontrol edebilirsin. ZIP'i bir yere aç, o klasörde bir terminal aç ve kendi vault yolunla:
 
 ```sh
 # Linux, macOS, WSL
@@ -138,7 +138,7 @@ Bir güvenlik açığı bulursan herkese açık issue yerine deponun **Security*
 | `--backup` | Vault'un yedeğini alır ve çıkar: tarihli bir ZIP ve yanında `.sha256`. Vault'a yazmaz; gizli notlar da yedeğe girer. |
 | `--backup-dir YOL` | Yedek klasörü; verilmezse `config.json`'daki `backup_dir`, o da yoksa vault'un yanındaki `Beyin-yedekler`. Vault'un içinde olamaz. |
 | `--reuse` | Aynı vault için çalışan bir arayüz varsa yenisini başlatmaz, onun adresini açar. Kısayol bunu kullanır. |
-| `--version` | `beyin-web 0.2.2` yazdırıp çıkar. |
+| `--version` | `beyin-web 0.3.0` yazdırıp çıkar. |
 
 Yan menüdeki vault kartı, “Bu makine” ile son yedekler arasında geçiş yapabileceğin ve “Şimdi yedek al” düğmesiyle yeni yedek oluşturabileceğin bir seçicidir. Seçtiğin yedek, sarı “Yalnızca görüntüleme” şeridiyle salt okunur açılır; “Kendi vault'una dön” düğmesi ana vault'a götürür.
 
