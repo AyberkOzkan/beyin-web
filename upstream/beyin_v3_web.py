@@ -32,7 +32,7 @@ from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
 
 VERSION = '0.3.0'
-SHA256 = 'e6a3796612026f8c6fe8da408fdf2f43e1536ab7fb72228209e9584875e78da8'
+SHA256 = '9a2759668e95620937a321cce4cefb1124f764140cf929e9a392880ce37f665d'
 URL = 'https://github.com/AyberkOzkan/beyin-web/releases/download/v{version}/beyin-web-{version}.zip'
 FOLDER = 'web'
 STATE_FILE = 'web.json'

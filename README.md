@@ -12,7 +12,7 @@ Sürüm 0.3.0 · [Neler değişti](CHANGELOG.md) · [Kurulum rehberi](docs/INSTA
 
 - **Beyin kurulu bir vault.** beyin-web kendi başına not tutmaz; gösterdiği her şeyi Beyin ve onunla çalışan ajanın yazar. Beyin'siz bir klasörde sayfalar boş kalır. Beyin'i henüz kurmadıysan [buradan](https://github.com/avenoxai/avenoxbeyin) başla.
 - **Python 3.11 ya da daha yenisi.** Hepsi bu: ek paket, Node, derleme ya da hesap yok.
-- **Güncel bir tarayıcı:** Edge, Chrome ya da Firefox.
+- **Güncel bir tarayıcı.** Edge, Chrome ya da Brave varsa arayüz onunla ayrı bir uygulama penceresinde açılır; yoksa varsayılan tarayıcında (Firefox dâhil) bir sekmede.
 
 ## Kurulum
 
@@ -68,17 +68,17 @@ Markdown dosyaları Beyin için doğru bir tercih, ama bir dosya listesine bakı
 | Günlükler | O gün ne yapıldı? | `receipts/` ve oturum kartları |
 | Grafik | Notlar birbirine nasıl bağlanıyor? | Wikilink'ler ve receipt kaynakları |
 | Arama | Bu kelime nerede geçiyor, Beyin ne hatırlıyor? | Yerel kelime araması ve `beyin.py context` |
-| Hafıza (including decisions) | Ajan beni nasıl tanıyor, hangi kurallara uyuyor? | Companion klasörü: kimlik, kurallar, son oturum, konular |
+| Hafıza (kararlar dâhil) | Ajan beni nasıl tanıyor, hangi kurallara uyuyor? | Companion klasörü: kimlik, kurallar, son oturum, konular |
 | Raporlar | Bu hafta ne oldu, birikim nereye gidiyor? | Receipt'lerden ve notlardan sayılır; yapay zekâ özeti değildir |
 
 Arama ipuçları: yerel arama sözcük başından eşleşir; tırnaklar tam ifade arar (`"son oturum"`), Türkçe harfiyle tam eşleşenler önce gelir. `cinar` → `Çınar` ve `api` → `API` eşleşmeleri korunur.
 
 ## Kullanırken
 
-Kısayola tıkla, tarayıcıda açılsın. Zaten açıksa ikinci tıklama yeni bir sunucu başlatmaz, çalışanı yeniden açar.
+Kısayola tıkla; arayüz adres çubuğu ve sekmesi olmayan ayrı bir pencerede açılır. Zaten açıksa ikinci tıklama yeni bir sunucu başlatmaz, çalışanı yeniden açar. Pencere yerine sekme istersen `--browser-tab` ya da `config.json`'da `"app_window": false`.
 
 - **Sağ üstteki dişli:** dil (Türkçe ya da İngilizce), imleç ve Beyin'in rehberlerine kısa yollar.
-- **İşin bitince:** dişli → **Arayüzü kapat**. Unutursan dert değil; yarım saat dokunulmazsa kendini kapatır. Sunucu kapanırsa açık sayfa bunu söyler ve arayüzü yeniden nasıl açacağını anlatır.
+- **İşin bitince:** pencereyi kapat, sunucu da kısa süre içinde kapanır; ya da dişli → **Arayüzü kapat**. Unutursan dert değil; yarım saat dokunulmazsa kendini kapatır. Sunucu kapanırsa açık sayfa bunu söyler ve arayüzü yeniden nasıl açacağını anlatır; aynı oturum geri gelirse sayfa kaldığı yerden devam eder.
 - **Obsidian'a geçmek:** üst çubuktaki düğme, baktığın notu ya da vault'u doğrudan Obsidian'da açar.
 - **Ajana ver:** proje ya da görev sayfasındaki düğme, durumu sohbete yapıştırılacak kısa bir metin olarak kopyalar; vault'a bir şey yazmaz.
 - **Arama ve hızlı geçiş:** üst çubuktaki kutuya tıkla, `Ctrl+K` (Mac: `⌘K`) ya da yazı yazmıyorken `/` tuşuna bas; aynı pencere açılır. Sayfa, proje ya da not adını yazıp seç; tüm sonuçlar için “tüm sonuçlarda ara” satırını kullan. Escape pencereyi kapatır; Ctrl+K açık pencereyi kapatır.
@@ -140,8 +140,6 @@ Bir güvenlik açığı bulursan herkese açık issue yerine deponun **Security*
 | `--reuse` | Aynı vault için çalışan bir arayüz varsa yenisini başlatmaz, onun adresini açar. Kısayol bunu kullanır. |
 | `--version` | `beyin-web 0.3.0` yazdırıp çıkar. |
 
-Yan menüdeki vault kartı, “Bu makine” ile son yedekler arasında geçiş yapabileceğin ve “Şimdi yedek al” düğmesiyle yeni yedek oluşturabileceğin bir seçicidir. Seçtiğin yedek, sarı “Yalnızca görüntüleme” şeridiyle salt okunur açılır; “Kendi vault'una dön” düğmesi ana vault'a götürür.
-
 Vault şu sırayla aranır: `--vault` → `BEYIN_VAULT` → `config.json` içindeki `vault` → bulunulan klasör (içinde `beyin.py` veya `.obsidian` varsa). Göreli yollar bulunulan klasöre göre çözülür. Öncelikli yol geçersizse sonraki aday denenmez.
 
 `config.json` yeri:
@@ -201,6 +199,16 @@ Hedefler sıradan Markdown notlarıdır. Obsidian'da ya da ajanınla da yazabili
 - Başlığı ya da adımların metnini düzeltmek için notu Obsidian'da aç; arayüz metin düzenlemez.
 - `"visibility": "private"` bir hedef arayüzde hiç görünmez.
 
+## Yedekler
+
+Yan menüdeki **Yedekler** düğmesi yedek seçicisini açar: “Bu makine” ile son yedekler arasında geçiş yapabilir, “Şimdi yedek al” ile yenisini alabilirsin. Komut satırında `--backup` aynı işi görür. Yedek, tarihli bir ZIP ve yanında `.sha256` olarak vault'un yanındaki `Beyin-yedekler` klasörüne ya da `--backup-dir` / `backup_dir` ile verdiğin yere yazılır. Vault'a bir şey yazılmaz; gizli notlar da yedeğe girer.
+
+- Seçtiğin yedek sarı “Yalnızca görüntüleme” şeridiyle salt okunur açılır; “Kendi vault'una dön” seni ana vault'a götürür.
+- En fazla beş yedek tutulur; beşincisinden sonra yenisi alınmaz, önce birini silmen gerekir. Her yedeğin yanındaki silme düğmesi onay ister. En az iki yedek korunur: iki ya da daha az yedek kaldığında silme düğmeleri etkisizdir ve üzerine gelince nedenini söyler.
+- “Yedek yükle”, başka bir bilgisayarda alınmış bir ZIP yedeğini bu makineye alır. İş bilgisayarındaki yedeğe evden bakmak gibi.
+- beyin-web ilk kez kurulurken yedek klasöründe yedek bulursa “Yedek bulundu” penceresi bir kez çıkar. “Yeni bir vault olarak geri yükle” yedeği mevcut vault'un yanındaki yeni bir klasöre açar; mevcut dosyalara dokunmaz ve beyin-web bir sonraki açılışta yeni klasörü gösterir.
+- Geri yüklenen vault'ta güvenlik için Beyin çağrılmaz. Yedeği sen aldıysan vault'taki `.beyin-web-restored` dosyasını silip beyin-web'i yeniden başlat.
+
 ## Çizimler
 
 Arayüzde karakalem tarzında 31 çizim var: Ana Sayfa karşılamasında, yan menünün altında, sayfa başlıklarında, kart köşelerinde ve boş kutularda. Bunlara ek olarak 16 küçük karalama (spiral, yıldız, kâğıt uçak, XOX…) sayfanın boş kalan yerlerine serpiştirilir; dolu bir sayfada görünmezler. Her yer kendi çizimlerinden birini rastgele seçer; seçim sayfa yeniden yüklenene kadar değişmez.
@@ -247,6 +255,26 @@ python scripts/measure.py VAULT --api --no-beyin --repeat 20 --idle 60
 
 ## In English
 
+beyin-web is a local web interface for [avenoxbeyin](https://github.com/avenoxai/avenoxbeyin) ("Beyin"), a local second brain for coding agents that keeps everything in Markdown inside an Obsidian vault. It shows what Beyin has written there (projects, tasks, receipts, session cards, rules, knowledge notes) on plain pages, for people who do not want to learn Obsidian. **It needs a vault managed by Beyin; on its own it has nothing to show.** It never writes to Beyin's state folder, calls only `doctor` and `context --no-sync`, and writes to the vault only from the Goals page. Python 3.11+, no dependencies, no build step. To install, open your vault in your AI client and ask it to read [beyin-web.md](https://raw.githubusercontent.com/AyberkOzkan/beyin-web/main/beyin-web.md) and install beyin-web; or download the package from the [latest release](https://github.com/AyberkOzkan/beyin-web/releases/latest) and run `python3 -m beyin_web --install --vault "/home/deniz/Beyin"` in its folder. The interface is in Turkish and English (Settings, or `--lang en`); the documentation is in Turkish.
+
+**Opening and closing:** the shortcut opens the interface in a separate app window without an address bar or tabs (Edge, Chrome or Brave; otherwise a tab in your default browser). Closing the window stops the server shortly after; Settings → **Close the interface** stops it at once, and it also stops itself after half an hour without use. If the server goes away, the open page says so and explains how to start it again; if the same session comes back, the page carries on. Use `--browser-tab` or `"app_window": false` in `config.json` for a browser tab instead.
+
+Home shows incoming work since your last visit, changed notes and tasks, notes changed without a receipt, the last session card and open threads. The last visit is stored only in your browser; opening the interface on another port counts as a first visit.
+
+Click the top bar search box, press `Ctrl+K` (Mac: `⌘K`), or press `/` while not typing to open the same search and jump dialog. Choose a page, project or note by name, or choose “Search all results” to open the search page. Escape closes the dialog; Ctrl+K toggles it. Search tips: local search matches word beginnings; quotes search for an exact phrase (`"last session"`), and exact Turkish letter matches rank first. `cinar` still finds `Çınar`, and `api` still finds `API`. English paths such as `#/projects` also work; the app's own links stay Turkish.
+
+**Hand to agent:** the button on a project or task page copies its current state as a short text to paste into a chat; it writes nothing to the vault.
+
+**Backups:** the **Backups** button in the sidebar switches between “This machine” and recent backups, and “Back up now” takes a new one. `--backup` does the same from the command line: a dated ZIP of the vault (and a `.sha256`) in `Beyin-yedekler` next to the vault, or in `--backup-dir`/`backup_dir`. A backup opens read-only under a yellow “View only” banner. At most five backups are kept; “Upload backup” imports a ZIP backup from another computer, and each backup has a delete button that asks for confirmation; at least two backups are preserved, with an explanatory tooltip on inactive delete buttons when two or fewer remain. On first install, a “Backup found” dialog offers to restore an existing backup as a new vault next to the current one, without touching existing files. Restored vaults do not run Beyin for security; if you made the backup, delete `.beyin-web-restored` in the restored vault and restart beyin-web.
+
+**Security:** the server listens only on `127.0.0.1`, with no external requests, telemetry or CDN. The `HttpOnly; SameSite=Strict` cookie carries a session value that becomes invalid when the server stops; the persistent token (`login-token` in the configuration folder) is used only in the login URL. Do not share that URL. The `token` file and the 30-day cookie left by 0.2.0 are removed on first start, so the old token no longer works. `--reuse` finds the running interface through a `running/<port>.json` lock file in the configuration folder. The API also requires a second key received only in the login URL's fragment and stored in origin-specific `localStorage` (including the port), so a program on another port cannot call the API with the cookie alone; `--reuse` verifies that the server knows the session secret without sending it, preventing a program occupying a stopped server's port from receiving session information or the login token.
+
+**Private stays private.** Notes with `visibility: private` and notes in sensitive folders with names such as kasa, şifre, finans, müşteri or gizli never appear on pages, in searches or in the graph. A receipt referring to a hidden source is hidden too. Beyin uses the same privacy rule.
+
+Writing is enabled by default. The interface changes or moves to `.trash` only goal and habit notes under `goals/`. Permanent deletion from the Bin is available only for goal and habit notes inside `.trash` and cannot be undone. `--read-only` or `"read_only": true` in `config.json` disables all vault writes. Write requests require the page's own origin, JSON and a custom header; a strict CSP blocks remote resources and inline scripts, and private notes are filtered before reaching the interface.
+
+The options and configuration keys are listed in the Turkish tables above; the two newest ones:
+
 | Option | Meaning |
 | --- | --- |
 | `--browser-tab` | Open in a browser tab instead of an app window for this launch. |
@@ -255,29 +283,3 @@ python scripts/measure.py VAULT --api --no-beyin --repeat 20 --idle 60
 | --- | --- |
 | `backup_dir` | Absolute path to the backup folder; `--backup-dir` takes precedence. |
 | `app_window` | Defaults to `true`: open a separate app window. Set to `false` for a browser tab; `--browser-tab` overrides it for one launch. |
-
-beyin-web is a local web interface for [avenoxbeyin](https://github.com/avenoxai/avenoxbeyin) ("Beyin"), a local second brain for coding agents that keeps everything in Markdown inside an Obsidian vault. It shows what Beyin has written there (projects, tasks, receipts, session cards, rules, knowledge notes) on plain pages, for people who do not want to learn Obsidian. **It needs a vault managed by Beyin; on its own it has nothing to show.** It never writes to Beyin's state folder, calls only `doctor` and `context --no-sync`, and writes to the vault only from the Goals page. Python 3.11+, no dependencies, no build step. To install, open your vault in your AI client and ask it to read [beyin-web.md](https://raw.githubusercontent.com/AyberkOzkan/beyin-web/main/beyin-web.md) and install beyin-web; or download the package from the [latest release](https://github.com/AyberkOzkan/beyin-web/releases/latest) and run `python3 -m beyin_web --install --vault "/home/deniz/Beyin"` in its folder. The interface is in Turkish and English (Settings, or `--lang en`); the documentation is in Turkish.
-
-Search tips: local search matches word beginnings; quotes search for an exact phrase (`"last session"`), and exact Turkish letter matches rank first. `cinar` still finds `Çınar`, and `api` still finds `API`. English paths such as `#/projects` also work; the app's own links stay Turkish. `--backup` writes a dated ZIP of the vault (and a `.sha256`) next to it, in `Beyin-yedekler`, or in `--backup-dir`/`backup_dir`. Click the top bar search button, press `Ctrl+K` (Mac: `⌘K`), or press `/` while not typing to open the same search and jump dialog. Choose a page, project or note by name, or choose “Search all results” to open the search page. Escape closes the dialog; Ctrl+K toggles it.
-
-Home shows incoming work since your last visit, changed notes and tasks, notes changed without a receipt, the last session card and open threads. The last visit is stored only in your browser; opening the interface on another port counts as a first visit.
-
-**Hand to agent:** the button on a project or task page copies its current state as a short text to paste into a chat; it writes nothing to the vault.
-
-Security: the server listens only on `127.0.0.1`, with no external requests, telemetry or CDN. The `HttpOnly; SameSite=Strict` cookie carries a session value that becomes invalid when the server stops; the persistent token (`login-token` in the configuration folder) is used only in the login URL. Do not share that URL. The `token` file and the 30-day cookie left by 0.2.0 are removed on first start, so the old token no longer works. `--reuse` finds the running interface through a `running/<port>.json` lock file in the configuration folder. The API also requires a second key received only in the login URL's fragment and stored in origin-specific `localStorage` (including the port), so a program on another port cannot call the API with the cookie alone; `--reuse` verifies that the server knows the session secret without sending it, preventing a program occupying a stopped server's port from receiving session information or the login token.
-
-**Private stays private.** Notes with `visibility: private` and notes in sensitive folders with names such as kasa, şifre, finans, müşteri or gizli never appear on pages, in searches or in the graph. A receipt referring to a hidden source is hidden too. Beyin uses the same privacy rule.
-
-Writing is enabled by default. The interface changes or moves to `.trash` only goal and habit notes under `goals/`. Permanent deletion from the Bin is available only for goal and habit notes inside `.trash` and cannot be undone. `--read-only` or `"read_only": true` in `config.json` disables all vault writes. Write requests require the page's own origin, JSON and a custom header; a strict CSP blocks remote resources and inline scripts, and private notes are filtered before reaching the interface.
-
-Restored vaults do not run Beyin for security; if you made the backup, delete `.beyin-web-restored` in the restored vault and restart beyin-web.
-
-### İlk kurulumda bulunan yedekler
-
-En fazla beş yedek tutulur; “Yedek yükle” ile başka bilgisayardan bir ZIP yedeği alınabilir ve her yedeğin yanındaki silme düğmesi onay ister; en az iki yedek korunur, iki ya da daha az yedekte silme düğmeleri açıklamalı olarak etkisizdir.
-
-At most five backups are kept; “Upload backup” imports a ZIP backup from another computer, and each backup has a delete button that asks for confirmation; at least two backups are preserved, with an explanatory tooltip on inactive delete buttons when two or fewer remain.
-
-“Yedek bulundu” penceresi, beyin-web ilk kez kurulduğunda yedek klasöründe yedek varsa bir kez gösterilir. “Yeni bir vault olarak geri yükle”, yedeği mevcut vault'un yanındaki yeni bir klasöre açar; mevcut dosyalara dokunmaz ve beyin-web bir sonraki açılışta yeni klasörü gösterir.
-
-Geri yüklenen vault'ta güvenlik için Beyin çağrılmaz; yedeği sen aldıysan vault'taki `.beyin-web-restored` dosyasını silip beyin-web'i yeniden başlat.
