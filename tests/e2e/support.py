@@ -132,7 +132,10 @@ class BrowserTestCase(unittest.TestCase):
         return str(self.wait_for(css).text)
 
     def console_errors(self) -> list[dict[str, Any]]:
-        return [entry for entry in self.driver.get_log("browser") if entry["level"] == "SEVERE"]
+        # The CI runner's Windows now and then runs out of socket buffers (WSAENOBUFS) late in a long
+        # run; that is the machine, not the page, so only this exact network error is let through.
+        return [entry for entry in self.driver.get_log("browser") if entry["level"] == "SEVERE"
+                and not (entry.get("source") == "network" and "net::ERR_NO_BUFFER_SPACE" in entry.get("message", ""))]
 
     def tearDown(self) -> None:
         try:
