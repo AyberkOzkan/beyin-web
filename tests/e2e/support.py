@@ -17,6 +17,11 @@ from beyin_web.runtime.beyin_cli import BeyinRuntime
 from beyin_web.vault.scan import MarkdownSource
 from tests.support import FIXTURES, make_vault
 
+# The CI runner's Windows Server reports reduced motion and an English locale; this machine
+# reports neither. Tests pin both so the graph drifts and fallbacks pick Turkish everywhere.
+MOTION_ALLOWED = {"features": [{"name": "prefers-reduced-motion", "value": "no-preference"}]}
+BROWSER_LOCALE = "tr-TR"
+
 
 def cached_edge_driver() -> str | None:
     configured = os.environ.get("SE_EDGEDRIVER")
@@ -56,6 +61,8 @@ class BrowserTestCase(unittest.TestCase):
         options.add_argument("--disable-background-networking")
         options.add_argument("--disable-component-update")
         options.add_argument("--no-first-run")
+        options.add_argument(f"--lang={BROWSER_LOCALE}")
+        options.add_experimental_option("prefs", {"intl.accept_languages": f"{BROWSER_LOCALE},tr"})
         options.set_capability("goog:loggingPrefs", {"browser": "ALL"})
         try:
             cls.driver = webdriver.Edge(service=Service(executable_path=executable), options=options)
@@ -64,6 +71,7 @@ class BrowserTestCase(unittest.TestCase):
             cls.driver.execute_script("return document.readyState")
         except Exception as error:
             raise unittest.SkipTest(f"Edge could not start: {error}") from error
+        cls.driver.execute_cdp_cmd("Emulation.setEmulatedMedia", MOTION_ALLOWED)
         cls._coverage_folder = os.environ.get("BEYIN_WEB_JS_COVERAGE")
         cls._coverage_samples: list[dict[str, Any]] = []
         if cls._coverage_folder:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from beyin_web.domain.obsidian import obsidian_uri
 from beyin_web.vault.records import make_rid
-from tests.e2e.support import PageTestCase
+from tests.e2e.support import MOTION_ALLOWED, PageTestCase
 
 
 class KeyboardTests(PageTestCase):
@@ -214,4 +214,4 @@ class KeyboardTests(PageTestCase):
             self.assert_static_graph(".mini-graph")
         finally:
             self.driver.execute_cdp_cmd("Page.removeScriptToEvaluateOnNewDocument", {"identifier": script["identifier"]})
-            self.driver.execute_cdp_cmd("Emulation.setEmulatedMedia", {"features": []})
+            self.driver.execute_cdp_cmd("Emulation.setEmulatedMedia", MOTION_ALLOWED)
