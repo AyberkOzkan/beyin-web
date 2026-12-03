@@ -4,7 +4,7 @@ import os
 import tempfile
 from pathlib import Path
 
-# Windows may hand out an 8.3 short TEMP path (C:\Users\RUNNER~1\...) while the app
+# Windows may hand out an 8.3 short TEMP path (a RUNNER~1 user folder) while the app
 # resolves vault paths to their long form; tests then compare two spellings of one folder.
 _TEMP = str(Path(tempfile.gettempdir()).resolve())
 tempfile.tempdir = _TEMP
