@@ -29,7 +29,7 @@ from beyin_web.__main__ import bind_server, main, parse_args
 from beyin_web.backup import (
     EXTRACTED_MARKER, MANIFEST, MAX_UPLOAD, create_backup, default_backup_dir, delete_backup, extract_backup,
     import_backup,
-    extracted_dir, first_run_info, first_run_pending, list_backups, open_backup, restore_backup, verify_backup,
+    extracted_dir, first_run_info, first_run_pending, list_backups, open_backup, restore_backup, sync_service, verify_backup,
 )
 from beyin_web.config import Settings, load_settings
 from beyin_web.http.server import BeyinHTTPServer
@@ -55,6 +55,62 @@ class BackupCase(unittest.TestCase):
 
     def create(self, **kwargs: object):
         return create_backup(self.vault, self.target, now=self.now, beyin_version="1.2.3", **kwargs)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX permissions")
+    def test_new_backup_and_import_directories_and_files_are_private(self) -> None:
+        previous_umask = os.umask(0)
+        self.addCleanup(os.umask, previous_umask)
+        item = self.create()
+        self.assertEqual(stat.S_IMODE(self.target.stat().st_mode), 0o700)
+        raw = (self.target / item.file).read_bytes()
+        for operation in ("create", "import"):
+            for existing in (False, True):
+                with self.subTest(operation=operation, existing=existing):
+                    target = self.root / f"{operation}-{existing}"
+                    if existing:
+                        target.mkdir()
+                        os.chmod(target, 0o755)
+                    if operation == "create":
+                        result = create_backup(self.vault, target, now=self.now, beyin_version=None)
+                    else:
+                        result = import_backup(target, io.BytesIO(raw), len(raw), now=self.now)
+                    self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o755 if existing else 0o700)
+                    for name in (result.file, result.file + ".sha256"):
+                        self.assertEqual(stat.S_IMODE((target / name).stat().st_mode), 0o600)
+
+    def test_sync_service_matches_path_components(self) -> None:
+        cloud_drive = "One" + "Drive"
+        cases = (
+            (f"{cloud_drive} - Atlas/Belgeler/Beyin-yedekler", cloud_drive),
+            (f"{cloud_drive.swapcase()}/x", cloud_drive), ("Dropbox/x", "Dropbox"),
+            ("Dropbox Business/x", "Dropbox"), ("Google Drive/x", "Google Drive"),
+            ("GoogleDrive/x", "Google Drive"), ("My Drive/x", "Google Drive"),
+            ("Drive'ım/x", "Google Drive"), ("iCloud Drive/x", "iCloud"),
+            ("iCloudDrive/x", "iCloud"), ("Mobile Documents/x", "iCloud"),
+            ("Nextcloud/x", "Nextcloud"), ("ownCloud/x", "ownCloud"),
+            ("pCloud Drive/x", "pCloud"), ("Yandex.Disk/x", "Yandex Disk"),
+            ("MEGA/x", "MEGA"), ("Documents/Beyin-yedekler", None),
+            ("megatron/x", None), ("nextcloudish/x", None),
+        )
+        with patch.dict(os.environ, {cloud_drive + suffix: "" for suffix in ("", "Consumer", "Commercial")}):
+            for relative, expected in cases:
+                with self.subTest(relative=relative):
+                    path = self.root / relative
+                    path.mkdir(parents=True)
+                    self.assertEqual(sync_service(path), expected)
+
+    @unittest.skipUnless(os.name == "nt", "Windows cloud drive environment")
+    def test_sync_service_uses_cloud_environment_with_path_boundary(self) -> None:
+        cloud_drive = "One" + "Drive"
+        names = tuple(cloud_drive + suffix for suffix in ("", "Consumer", "Commercial"))
+        folder = self.root / "cloud"
+        folder.mkdir()
+        for name in names:
+            with self.subTest(name=name), patch.dict(os.environ, {key: "" for key in names}):
+                with patch.dict(os.environ, {name: str(folder)}):
+                    self.assertEqual(sync_service(folder / "backups"), cloud_drive)
+                    self.assertEqual(sync_service(folder), cloud_drive)
+                    self.assertIsNone(sync_service(self.root / "cloud-other"))
 
     def test_five_backup_limit_preserves_files_and_lists_legacy_six(self) -> None:
         self.target.mkdir()
@@ -845,6 +901,161 @@ class BackupAPICase(unittest.TestCase):
         response = connection.getresponse()
         return response.status, json.loads(response.read()), dict(response.getheaders())
 
+    def download_request(self, method: str, path: str, *, body: object = None,
+                         cookie: bool = True, key: bool = True, origin: bool = True
+                         ) -> tuple[int, bytes, dict[str, str]]:
+        port = self.server.server_port
+        headers = {"Content-Type": "application/json", "X-Beyin-Web": "1"}
+        if cookie:
+            headers["Cookie"] = f"bw_session_{port}={self.server.session}"
+        if key and method == "POST":
+            headers["X-Beyin-Web-Key"] = self.server.api_key
+        if origin:
+            headers["Origin"] = f"http://127.0.0.1:{port}"
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        self.addCleanup(connection.close)
+        connection.request(method, path, body=json.dumps(body) if body is not None else None, headers=headers)
+        response = connection.getresponse()
+        return response.status, response.read(), dict(response.getheaders())
+
+    def download_ticket(self, item_id: str) -> str:
+        status, raw, _ = self.download_request("POST", f"/api/v1/backups/{item_id}/download", body={})
+        self.assertEqual(status, 200)
+        url = json.loads(raw)["url"]
+        self.assertRegex(url, r"^/download/[A-Za-z0-9_-]{43}$")
+        return url
+
+    def test_download_ticket_authentication_validation_and_read_only(self) -> None:
+        item = create_backup(self.vault, self.target, now=datetime.now(timezone.utc), beyin_version=None)
+        self.settings = replace(self.settings, token_enabled=True, token="test-secret")
+        self.start_server()
+        path = f"/api/v1/backups/{item.id}/download"
+        for kwargs, status, code in (
+            ({"key": False}, 401, "unauthorized"),
+            ({"origin": False}, 403, "forbidden_origin"),
+            ({"body": {"unexpected": True}}, 400, "bad_request"),
+            ({"body": []}, 400, "bad_request"),
+        ):
+            with self.subTest(code=code, kwargs=kwargs):
+                arguments = {"body": {}, **kwargs}
+                actual, raw, _ = self.download_request("POST", path, **arguments)
+                self.assertEqual((actual, json.loads(raw)["error"]["code"]), (status, code))
+        self.download_ticket(item.id)
+        for unknown in ("0" * 12, "invalid"):
+            status, raw, _ = self.download_request("POST", f"/api/v1/backups/{unknown}/download", body={})
+            self.assertEqual((status, json.loads(raw)["error"]["code"]), (404, "not_found"))
+        self.server.settings = replace(self.server.settings, read_only=True)
+        self.download_ticket(item.id)
+        self.server.settings = replace(self.server.settings, backup_view={"label": "Work"})
+        status, raw, _ = self.download_request("POST", path, body={})
+        self.assertEqual((status, json.loads(raw)["error"]["code"]), (403, "read_only"))
+        self.server.settings = replace(self.server.settings, backup_view=None)
+        (self.target / (item.file + ".sha256")).write_text("0" * 64, encoding="utf-8")
+        status, raw, _ = self.download_request("POST", path, body={})
+        self.assertEqual((status, json.loads(raw)["error"]["code"]), (409, "backup_unverified"))
+
+    def test_download_stream_headers_cookie_and_single_use(self) -> None:
+        renamed = self.vault.with_name("Beyin Notları")
+        self.vault.rename(renamed)
+        self.vault = renamed
+        self.settings = replace(self.settings, vault=renamed, token_enabled=True, token="test-secret")
+        item = create_backup(self.vault, self.target, now=datetime.now(timezone.utc), beyin_version=None)
+        expected = (self.target / item.file).read_bytes()
+        self.start_server()
+        url = self.download_ticket(item.id)
+        self.assertEqual(self.download_request("GET", url, cookie=False)[0], 401)
+        status, raw, headers = self.download_request("GET", url)
+        self.assertEqual(status, 200)
+        self.assertEqual(raw, expected)
+        self.assertEqual(headers["Content-Type"], "application/zip")
+        self.assertEqual(headers["Content-Length"], str(len(expected)))
+        disposition = headers["Content-Disposition"]
+        self.assertTrue(disposition.startswith('attachment; filename="'))
+        fallback = disposition.split('filename="', 1)[1].split('"', 1)[0]
+        self.assertTrue(fallback.isascii())
+        self.assertIn("Beyin Notlar_", fallback)
+        self.assertEqual(urllib.parse.unquote(disposition.split("filename*=UTF-8''", 1)[1]), item.file)
+        self.assertEqual(headers["Cache-Control"], "no-store")
+        self.assertIn("X-Content-Type-Options", headers)
+        self.assertEqual(self.download_request("GET", url)[0], 404)
+
+    def test_download_expiry_changes_methods_and_invalid_tickets_without_login_mode(self) -> None:
+        self.start_server()
+        _, item = self.request("POST", {})
+        url = self.download_ticket(item["id"])
+        for method in ("HEAD", "POST", "PUT", "DELETE"):
+            status, _, headers = self.download_request(method, url, body={} if method == "POST" else None)
+            self.assertEqual(status, 405)
+            self.assertEqual(headers["Allow"], "GET")
+        self.assertEqual(self.download_request("GET", url, cookie=False)[0], 200)
+        for malformed in ("/download/../x", "/download/abcdefghij", "/download/" + "z" * 43):
+            self.assertEqual(self.download_request("GET", malformed)[0], 404)
+        url = self.download_ticket(item["id"])
+        expires = self.server.download_tickets[url.removeprefix("/download/")][3]
+        with patch("beyin_web.http.server.time.monotonic", return_value=expires + 1):
+            self.assertEqual(self.download_request("GET", url)[0], 404)
+        self.assertEqual(self.download_request("GET", url)[0], 404)
+        url = self.download_ticket(item["id"])
+        with (self.target / item["file"]).open("ab") as stream:
+            stream.write(b"changed")
+        status, raw, _ = self.download_request("GET", url)
+        self.assertEqual((status, json.loads(raw)["error"]["code"]), (409, "backup_changed"))
+        self.assertNotIn(str(self.target), raw.decode())
+        self.assertNotIn(url.removeprefix("/download/"), raw.decode())
+        self.assertEqual(self.download_request("GET", url)[0], 404)
+
+    def test_download_ticket_limit_and_expired_ticket_pruning(self) -> None:
+        self.start_server()
+        _, item = self.request("POST", {})
+        urls = [self.download_ticket(item["id"]) for _ in range(9)]
+        self.assertEqual(len(self.server.download_tickets), 8)
+        self.assertEqual(self.download_request("GET", urls[0])[0], 404)
+        self.assertEqual(self.download_request("GET", urls[1])[0], 200)
+        expires = max(entry[3] for entry in self.server.download_tickets.values())
+        with patch("beyin_web.http.backups.time.monotonic", return_value=expires + 1):
+            fresh = self.download_ticket(item["id"])
+        self.assertEqual(list(self.server.download_tickets), [fresh.removeprefix("/download/")])
+
+    def test_download_rechecks_mtime_location_and_missing_file(self) -> None:
+        self.start_server()
+        _, item = self.request("POST", {})
+        path = self.target / item["file"]
+        url = self.download_ticket(item["id"])
+        info = path.stat()
+        os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns + 1_000_000_000))
+        status, raw, _ = self.download_request("GET", url)
+        self.assertEqual((status, json.loads(raw)["error"]["code"]), (409, "backup_changed"))
+        url = self.download_ticket(item["id"])
+        self.server.settings = replace(self.server.settings, backup_dir=self.root / "different")
+        status, raw, _ = self.download_request("GET", url)
+        self.assertEqual((status, json.loads(raw)["error"]["code"]), (409, "backup_changed"))
+        self.server.settings = replace(self.server.settings, backup_dir=self.target)
+        url = self.download_ticket(item["id"])
+        path.unlink()
+        status, raw, _ = self.download_request("GET", url)
+        self.assertEqual((status, json.loads(raw)["error"]["code"]), (409, "backup_changed"))
+
+    def test_download_refuses_archive_replaced_by_symlink(self) -> None:
+        self.start_server()
+        _, item = self.request("POST", {})
+        path = self.target / item["file"]
+        url = self.download_ticket(item["id"])
+        original = self.target / "original.zip"
+        path.rename(original)
+        try:
+            path.symlink_to(original)
+        except OSError as error:
+            self.skipTest(f"Symlinks unavailable: {error}")
+        status, raw, _ = self.download_request("GET", url)
+        self.assertEqual((status, json.loads(raw)["error"]["code"]), (409, "backup_changed"))
+        self.assertEqual(self.download_request("GET", url)[0], 404)
+
+    def test_listing_reports_sync_service(self) -> None:
+        self.start_server(target=self.root / "Dropbox" / "backups")
+        status, payload = self.request("GET")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["sync"], "Dropbox")
+
     def test_create_limit_and_legacy_listing(self) -> None:
         self.target.mkdir()
         for index in range(6):
@@ -1034,7 +1245,7 @@ class BackupAPICase(unittest.TestCase):
         self.start_server()
         status, payload = self.request("GET")
         self.assertEqual(status, 200)
-        self.assertEqual(payload, {"dir": str(self.target.resolve()), "items": [], "last": None, "limit": 5})
+        self.assertEqual(payload, {"dir": str(self.target.resolve()), "items": [], "last": None, "limit": 5, "sync": None})
         status, created = self.request("POST", {})
         self.assertEqual(status, 201)
         status, payload = self.request("GET")

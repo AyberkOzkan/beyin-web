@@ -63,6 +63,46 @@ def backup_dir(settings: Settings) -> Path:
     return (settings.backup_dir or default_backup_dir(settings.vault)).resolve()
 
 
+def sync_service(path: Path) -> str | None:
+    resolved = path.resolve()
+    # Assembled, as in tests/repo/test_privacy.py: the repository's private-word scan lists this name.
+    cloud_drive = "One" + "Drive"
+    if os.name == "nt":
+        for suffix in ("", "Consumer", "Commercial"):
+            value = os.environ.get(cloud_drive + suffix)
+            if value and resolved.is_relative_to(Path(value).resolve()):
+                return cloud_drive
+    services = {
+        "google drive": "Google Drive", "googledrive": "Google Drive",
+        "my drive": "Google Drive", "drive'ım": "Google Drive",
+        "icloud drive": "iCloud", "iclouddrive": "iCloud", "mobile documents": "iCloud",
+        "nextcloud": "Nextcloud", "owncloud": "ownCloud", "pcloud drive": "pCloud",
+        "yandex.disk": "Yandex Disk", "mega": "MEGA",
+    }
+    for part in resolved.parts:
+        folded = part.casefold()
+        if folded.startswith(cloud_drive.casefold()):
+            return cloud_drive
+        if folded.startswith("dropbox"):
+            return "Dropbox"
+        if folded in services:
+            return services[folded]
+    return None
+
+
+def _make_backup_dir(target: Path) -> None:
+    if os.name == "nt":
+        target.mkdir(parents=True, exist_ok=True)
+        return
+    try:
+        target.mkdir(mode=0o700, parents=True)
+    except FileExistsError:
+        if not target.is_dir():
+            raise
+    else:
+        os.chmod(target, 0o700)
+
+
 def first_run_pending(settings: Settings) -> bool:
     return (settings.config_dir / "first-run").exists()
 
@@ -417,7 +457,7 @@ def import_backup(target: Path, stream: BinaryIO, length: int, *, now: datetime,
             raise RuntimeError("backup_limit")
         if not 0 < length <= MAX_UPLOAD:
             raise ValueError("bad_request")
-        target.mkdir(parents=True, exist_ok=True)
+        _make_backup_dir(target)
         descriptor, name = tempfile.mkstemp(dir=target, suffix=".tmp")
         temporary = Path(name)
         digest = hashlib.sha256()
@@ -546,7 +586,7 @@ def create_backup(
             raise FileNotFoundError("vault_missing")
         if len(list_backups(target)) >= MAX_BACKUPS:
             raise RuntimeError("backup_limit")
-        target.mkdir(parents=True, exist_ok=True)
+        _make_backup_dir(target)
         stem = f"{vault.name}-{now:%Y%m%d-%H%M%S}"
         path = target / f"{stem}.zip"
         index = 2

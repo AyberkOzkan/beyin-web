@@ -6,6 +6,7 @@ import json
 import os
 import re
 import secrets
+import stat
 import sys
 import threading
 import time
@@ -15,7 +16,7 @@ from pathlib import Path
 from socket import socket as ConnectionSocket
 from socketserver import TCPServer
 from typing import cast
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from beyin_web.config import Settings
 from beyin_web.http.security import (
@@ -57,6 +58,8 @@ class BeyinHTTPServer(ThreadingHTTPServer):
             raise ValueError("missing_token")
         self.session = secrets.token_urlsafe(32)
         self.api_key = secrets.token_urlsafe(32)
+        self.download_tickets: dict[str, tuple[Path, int, int, float]] = {}
+        self.download_lock = threading.Lock()
         self._slots = threading.BoundedSemaphore(self.MAX_CONNECTIONS)
         self.settings = settings
         self.source = source
@@ -256,7 +259,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.close_connection = True
             write = next(((handler, match) for pattern, handler in application.write_routes
                           if (match := pattern.fullmatch(path)) is not None), None)
-        if self.command not in {"GET", "HEAD"} and write is None and upload is None:
+        if self.command not in {"GET", "HEAD"} and write is None and upload is None and not path.startswith("/download/"):
             self.send_error(405)
             return
         settings = application.settings
@@ -300,6 +303,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             ):
                 self.send_error(401)
                 return
+        if path.startswith("/download/"):
+            self._download(path[len("/download/"):])
+            return
         if upload is not None:
             self._upload(*upload, port)
             return
@@ -321,6 +327,56 @@ class RequestHandler(BaseHTTPRequestHandler):
             self._serve_file(path[len("/static/"):])
         else:
             self._serve_file("index.html")
+
+    def _download(self, ticket: str) -> None:
+        from beyin_web.backup import backup_dir
+
+        if self.command != "GET":
+            self.send_json({"error": {"code": "method_not_allowed", "message": "method_not_allowed"}},
+                           405, {"Allow": "GET"})
+            return
+        if re.fullmatch(r"[A-Za-z0-9_-]{43}", ticket) is None:
+            self._refuse(404, "not_found")
+            return
+        with self.application.download_lock:
+            entry = self.application.download_tickets.pop(ticket, None)
+        if entry is None or entry[3] <= time.monotonic():
+            self._refuse(404, "not_found")
+            return
+        path, size, modified, _ = entry
+        started = False
+        try:
+            if path.is_symlink() or not path.resolve().is_relative_to(backup_dir(self.application.settings)):
+                self._refuse(409, "backup_changed")
+                return
+            stream = path.open("rb")
+            with stream:
+                info = os.fstat(stream.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_size != size or info.st_mtime_ns != modified:
+                    self._refuse(409, "backup_changed")
+                    return
+                name = path.name
+                fallback = "".join(char if 32 <= ord(char) < 127 and char not in '\\"' else "_" for char in name)
+                started = True
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Length", str(size))
+                self.send_header("Content-Disposition", f'attachment; filename="{fallback}"; filename*=UTF-8\'\'{quote(name, safe="")}')
+                self.end_headers()
+                remaining = size
+                while remaining:
+                    chunk = stream.read(min(1024 * 1024, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            raise
+        except OSError:
+            if started:
+                self.close_connection = True
+            else:
+                self._refuse(409, "backup_changed")
 
     def _drain(self) -> None:
         """Take a small unread request body off the socket before refusing the request.

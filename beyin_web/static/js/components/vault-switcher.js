@@ -15,6 +15,8 @@ export function vaultSwitcher({ onError = () => {} } = {}) {
   let deleteEntry;
   let deleting = false;
   let deleted = false;
+  let downloadEntry;
+  let downloading = false;
   const entries = new Map();
   const mark = el("span", { class: "vault-mark" });
   const name = el("strong", {});
@@ -37,8 +39,10 @@ export function vaultSwitcher({ onError = () => {} } = {}) {
   const fileInput = el("input", { type: "file", accept: ".zip,application/zip", hidden: true, onchange: upload });
   const limit = el("small", { class: "vault-backup-limit", hidden: true }, t("backup.limit"));
   const toolbar = el("div", { class: "vault-backup-toolbar" }, backupButton, uploadButton, age);
+  const syncText = el("span", {});
+  const syncWarning = el("p", { class: "vault-backup-sync", role: "note", hidden: true }, icon("triangle-alert"), syncText);
   const actions = el("div", { class: "vault-backup-actions" },
-    toolbar, fileInput, limit, result);
+    syncWarning, toolbar, fileInput, limit, result);
   const popup = el("div", { id: "vault-switcher-popover", class: "vault-popover", popover: "auto", role: "dialog",
     "aria-label": t("backup.switch.label") }, viewDate, rows, allBackups, actions);
   const triggerLabel = el("span", {}, t("backup.switch.button"));
@@ -65,6 +69,22 @@ export function vaultSwitcher({ onError = () => {} } = {}) {
       deleteEntry.deleteButton.focus();
     } else trigger.focus();
   });
+  const downloadBody = el("p", { id: "backup-download-body" });
+  const downloadError = el("small", { role: "alert", class: "first-run-error", hidden: true });
+  const cancelDownload = el("button", { type: "button", class: "button backup-download-cancel", onclick: () => downloadDialog.close() }, t("backup.download.cancel"));
+  const confirmDownload = el("button", { type: "button", class: "button backup-download-confirm", onclick: downloadBackup }, t("backup.download.confirm"));
+  const downloadDialog = el("dialog", { id: "backup-download-dialog", class: "backup-download-dialog",
+    "aria-labelledby": "backup-download-title", "aria-describedby": "backup-download-body" },
+    el("h2", { id: "backup-download-title" }, t("backup.download.title")), downloadBody, downloadError,
+    el("div", { class: "first-run-actions" }, cancelDownload, confirmDownload));
+  root.append(downloadDialog);
+  downloadDialog.addEventListener("cancel", event => { if (downloading) event.preventDefault(); });
+  downloadDialog.addEventListener("close", () => {
+    if (downloadEntry?.downloadButton?.isConnected) {
+      if (!popup.matches(":popover-open")) popup.showPopover();
+      downloadEntry.downloadButton.focus();
+    } else trigger.focus();
+  });
   popup.addEventListener("toggle", () => {
     trigger.setAttribute("aria-expanded", String(popup.matches(":popover-open")));
   });
@@ -87,6 +107,8 @@ export function vaultSwitcher({ onError = () => {} } = {}) {
   }
 
   function updateControls() {
+    syncWarning.hidden = !listing?.sync || Boolean(pulse?.backup_view);
+    if (!syncWarning.hidden) text(syncText, t("backup.sync", { service: listing.sync }));
     const full = listing != null && listing.items.length >= listing.limit;
     backupButton.disabled = uploadButton.disabled = running || full;
     limit.hidden = !full;
@@ -128,6 +150,15 @@ export function vaultSwitcher({ onError = () => {} } = {}) {
       if (row.current) entry.button.setAttribute("aria-current", "true");
       else entry.button.removeAttribute("aria-current");
       entry.button.disabled = row.current || entry.busy;
+      if (row.kind !== "home" && !row.current && !pulse?.backup_view) {
+        if (!entry.downloadButton) {
+          entry.downloadButton = el("button", { type: "button", class: "vault-download-button", onclick: () => askDownload(entry) }, icon("download"));
+        }
+        const label = t("backup.download.label", { label: entry.label.textContent });
+        entry.downloadButton.setAttribute("aria-label", label);
+        entry.downloadButton.title = label;
+        if (!entry.root.contains(entry.downloadButton)) entry.root.insertBefore(entry.downloadButton, entry.deleteButton?.parentNode === entry.root ? entry.deleteButton : entry.error);
+      } else entry.downloadButton?.remove();
       if (row.kind !== "home" && !row.current && !pulse?.backup_view && !pulse?.read_only) {
         if (!entry.deleteButton) {
           entry.deleteButton = el("button", { type: "button", class: "vault-delete-button", onclick: () => askDelete(entry) }, icon("trash-2"));
@@ -148,6 +179,39 @@ export function vaultSwitcher({ onError = () => {} } = {}) {
     }
     updateAge();
     updateControls();
+  }
+
+  function askDownload(entry) {
+    if (pulse?.backup_view || entry.row.current) return;
+    downloadEntry = entry;
+    downloadError.hidden = true;
+    text(downloadBody, t("backup.download.body", { label: entry.label.textContent }));
+    downloadDialog.showModal();
+    cancelDownload.focus();
+  }
+
+  async function downloadBackup() {
+    if (downloading) return;
+    downloading = cancelDownload.disabled = confirmDownload.disabled = true;
+    downloadError.hidden = true;
+    try {
+      const { url } = await post(`/api/v1/backups/${encodeURIComponent(downloadEntry.row.id)}/download`);
+      const link = el("a", { href: url, download: "", hidden: true });
+      document.body.append(link);
+      link.click();
+      link.remove();
+      downloadDialog.close();
+      result.setAttribute("role", "status");
+      text(result, t("backup.download.started", { label: downloadEntry.label.textContent }));
+      result.hidden = false;
+    } catch (error) {
+      const code = ["backup_unverified", "not_found", "read_only"].includes(error.code) ? error.code : "backup_failed";
+      text(downloadError, t(`backup.error.${code}`));
+      downloadError.hidden = false;
+      onError(error);
+    } finally {
+      downloading = cancelDownload.disabled = confirmDownload.disabled = false;
+    }
   }
 
   function askDelete(entry) {

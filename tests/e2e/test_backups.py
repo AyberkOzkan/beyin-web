@@ -2,13 +2,26 @@
 # Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 from __future__ import annotations
 
+import tempfile
 from datetime import datetime, timezone
+from pathlib import Path
 
-from beyin_web.backup import create_backup
+from beyin_web.backup import create_backup, list_backups
 from tests.e2e.support import PageTestCase
 
 
 class BackupTests(PageTestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.addClassCleanup(temporary.cleanup)
+        cls.download_directory = Path(temporary.name)
+        cls.edge_preferences = {
+            "download.default_directory": str(cls.download_directory),
+            "download.prompt_for_download": False,
+        }
+        super().setUpClass()
+
     def setUp(self) -> None:
         super().setUp()
         self.backup_dir = self.vault.parent / "test-backups"
@@ -26,6 +39,91 @@ class BackupTests(PageTestCase):
         self.assertFalse(self.wait_for(".vault-backup-button").is_enabled())
         self.assertFalse(self.wait_for(".vault-upload-button").is_enabled())
         self.assertEqual(self.text("small.vault-backup-limit"), self.messages["backup.limit"])
+        self.assertEqual(self.console_errors(), [])
+
+    def test_download_confirmation_focus_and_zip_bytes(self) -> None:
+        from selenium.webdriver.common.keys import Keys
+
+        for _ in range(2):
+            create_backup(self.vault, self.backup_dir, now=datetime.now(timezone.utc), beyin_version=None)
+        self.open()
+        self.wait_for('.home-page[aria-busy="false"]')
+        card_height = self.wait_for("#vault-status").rect["height"]
+        self.wait_for(".vault-trigger").click()
+        self.wait_for(".vault-popover:popover-open")
+        self.wait_until(lambda driver: len(self.all(".vault-download-button")) == 2)
+        self.assertEqual(self.all(".vault-switch-row:first-child .vault-download-button"), [])
+        opener = self.all(".vault-download-button")[0]
+        row = opener.find_element("xpath", "..")
+        label = row.find_element("css selector", "button:first-child span").text
+        self.assertEqual(opener.get_attribute("aria-label"), self.messages["backup.download.label"].replace("{label}", label))
+        self.assertEqual(opener.get_attribute("title"), opener.get_attribute("aria-label"))
+        location = self.driver.current_url
+        before = set(self.download_directory.glob("*.zip"))
+        for close in ("cancel", "escape"):
+            opener.click()
+            self.wait_for("#backup-download-dialog[open]")
+            cancel = self.wait_for(".backup-download-cancel")
+            self.assertEqual(self.driver.switch_to.active_element, cancel)
+            self.assertEqual(self.text("#backup-download-body"), self.messages["backup.download.body"].replace("{label}", label))
+            if close == "cancel":
+                cancel.click()
+            else:
+                cancel.send_keys(Keys.ESCAPE)
+            self.wait_until(lambda driver: not self.all("#backup-download-dialog[open]"))
+            self.wait_until(lambda driver: driver.switch_to.active_element == opener)
+            self.assertEqual(set(self.download_directory.glob("*.zip")), before)
+        opener.click()
+        self.wait_for("#backup-download-dialog[open]")
+        self.wait_for(".backup-download-confirm").click()
+        self.wait_until(lambda driver: not self.all("#backup-download-dialog[open]"))
+        self.wait_until(lambda driver: self.text(".vault-backup-result") == self.messages["backup.download.started"].replace("{label}", label))
+        self.assertEqual(self.wait_for(".vault-backup-result").get_attribute("role"), "status")
+        self.wait_until(lambda driver: driver.switch_to.active_element == opener)
+        self.wait_until(lambda driver: bool(set(self.download_directory.glob("*.zip")) - before), timeout=10)
+        downloaded, = set(self.download_directory.glob("*.zip")) - before
+        expected = self.backup_dir / downloaded.name
+        self.wait_until(lambda driver: downloaded.stat().st_size == expected.stat().st_size, timeout=10)
+        self.assertEqual(downloaded.read_bytes(), expected.read_bytes())
+        self.assertEqual(self.driver.current_url, location)
+        self.assertEqual(self.wait_for("#vault-status").rect["height"], card_height)
+        self.assertEqual(self.console_errors(), [])
+
+    def test_download_error_keeps_dialog_open_and_buttons_enabled(self) -> None:
+        self.backup_dir.mkdir()
+        (self.backup_dir / "unverified.zip").write_bytes(b"legacy")
+        item, = list_backups(self.backup_dir)
+        self.open()
+        self.wait_for('.home-page[aria-busy="false"]')
+        self.wait_for(".vault-trigger").click()
+        self.wait_for(".vault-popover:popover-open")
+        self.wait_for(".vault-download-button").click()
+        self.wait_for("#backup-download-dialog[open]")
+        self.wait_for(".backup-download-confirm").click()
+        self.wait_until(lambda driver: self.text('#backup-download-dialog small[role="alert"]') == self.messages["backup.error.backup_unverified"])
+        self.assertTrue(self.wait_for("#backup-download-dialog[open]").is_displayed())
+        self.assertTrue(self.wait_for(".backup-download-cancel").is_enabled())
+        self.assertTrue(self.wait_for(".backup-download-confirm").is_enabled())
+        self.wait_for(".backup-download-cancel").click()
+        errors = self.console_errors()
+        self.assertEqual(len(errors), 1)
+        self.assertEqual(errors[0].get("source"), "network")
+        self.assertEqual(errors[0]["message"],
+                         f"{self.base_url}/api/v1/backups/{item.id}/download - "
+                         "Failed to load resource: the server responded with a status of 409 (Conflict)")
+
+    def test_sync_warning_is_inside_popover_and_preserves_card_height(self) -> None:
+        self.backup_dir = self.vault.parent / "Dropbox" / "backups"
+        self.restart_server()
+        self.open()
+        self.wait_for('.home-page[aria-busy="false"]')
+        height = self.wait_for("#vault-status").rect["height"]
+        self.wait_for(".vault-trigger").click()
+        self.wait_for(".vault-popover:popover-open")
+        warning = self.wait_for(".vault-backup-actions > .vault-backup-sync:not([hidden])")
+        self.assertEqual(warning.get_attribute("role"), "note")
+        self.assertEqual(warning.text, self.messages["backup.sync"].replace("{service}", "Dropbox"))
+        self.assertEqual(self.wait_for("#vault-status").rect["height"], height)
         self.assertEqual(self.console_errors(), [])
 
     def test_upload_from_file_input_adds_a_row_and_success_message(self) -> None:
@@ -205,6 +303,7 @@ class BackupTests(PageTestCase):
         """, items)
         self.wait_until(lambda driver: len(self.all(".vault-switch-row")) == 8)
         self.assertEqual(len(self.all(".vault-delete-button")), 7)
+        self.assertEqual(len(self.all(".vault-download-button")), 7)
         trigger = self.wait_for(".vault-trigger")
         self.assertEqual(trigger.get_attribute("aria-expanded"), "false")
         trigger.click()
@@ -247,6 +346,8 @@ class BackupViewTests(PageTestCase):
         self.wait_until(lambda driver: len(self.all(".vault-switch-row")) == 4)
         self.assertEqual(self.all(".vault-upload-button"), [])
         self.assertEqual(self.all(".vault-delete-button"), [])
+        self.assertEqual(self.all(".vault-download-button"), [])
+        self.assertEqual(self.all(".vault-popover .vault-backup-sync"), [])
         self.assertEqual(self.console_errors(), [])
 
     def test_viewing_banner_switcher_title_and_single_screen_home(self) -> None:
@@ -266,6 +367,7 @@ class BackupViewTests(PageTestCase):
         self.assertEqual(self.all(".vault-backup-button"), [])
         self.assertEqual(self.all(".vault-upload-button"), [])
         self.assertEqual(self.all(".vault-delete-button"), [])
+        self.assertEqual(self.all(".vault-download-button"), [])
         self.wait_until(lambda driver: driver.title.startswith("Yedek · "))
         home = self.wait_for(".vault-switch button")
         self.assertTrue(home.is_enabled())
@@ -302,6 +404,7 @@ class ReadOnlyBackupTests(PageTestCase):
         self.wait_until(lambda driver: len(self.all(".vault-switch-row")) == 4)
         self.assertEqual(self.all(".vault-upload-button"), [])
         self.assertEqual(self.all(".vault-delete-button"), [])
+        self.assertEqual(len(self.all(".vault-download-button")), 3)
         self.assertTrue(self.wait_for(".vault-backup-button").is_enabled())
         self.assertEqual(self.console_errors(), [])
 

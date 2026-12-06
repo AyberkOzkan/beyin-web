@@ -2,6 +2,8 @@
 
 ## Yayımlanmamış
 
+- Yedekler indirilebiliyor: yedek listesinde her yedeğin yanında bir indirme düğmesi var; indirmeden önce yedeğin gizli notları da içerdiği hatırlatılıyor. Yedek klasörü bir bulut eşitleme klasöründeyse (Dropbox, Google Drive ve benzerleri) uyarı gösteriliyor. Linux'ta yedek klasörü yalnızca kullanıcıya açık olarak oluşturuluyor.
+
 - Yeni logo: karakalem beyin artık çizgili bir defter sayfasında; masaüstü kısayolu, uygulama penceresi ve yan menü aynı çizimi gösteriyor. Yan menüde logonun altında Beyin'in değil beyin-web'in sürümü yazıyor.
 
 - Geliştirme tarafında JS, CSS ve HTML statik denetimi (ESLint, Stylelint, html-validate) CI'da koşuyor; uygulamanın kendisine bağımlılık eklenmedi.

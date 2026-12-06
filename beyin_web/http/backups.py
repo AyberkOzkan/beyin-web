@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+import secrets
+import time
 import zipfile
 import zlib
 from dataclasses import asdict
@@ -11,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from beyin_web.backup import (
     MAX_BACKUPS, backup_dir, clear_first_run, create_backup, delete_backup, import_backup,
-    list_backups, open_backup, restore_backup,
+    list_backups, open_backup, restore_backup, sync_service,
 )
 
 if TYPE_CHECKING:
@@ -23,7 +25,44 @@ def register_backups(server: BeyinHTTPServer) -> None:
         target = backup_dir(server.settings)
         items = list_backups(target)
         return {"dir": str(target), "items": [asdict(item) for item in items],
-                "last": items[0].created_at if items else None, "limit": MAX_BACKUPS}
+                "last": items[0].created_at if items else None, "limit": MAX_BACKUPS,
+                "sync": sync_service(target)}
+
+    def download(handler: RequestHandler, match: re.Match[str], body: dict[str, object]) -> None:
+        if server.settings.backup_view is not None:
+            handler._refuse(403, "read_only")
+            return
+        if body:
+            handler._refuse(400, "bad_request")
+            return
+        target = backup_dir(server.settings)
+        item = next((item for item in list_backups(target) if item.id == match.group("id")), None)
+        if item is None:
+            handler._refuse(404, "not_found")
+            return
+        if item.verified is not True:
+            handler._refuse(409, "backup_unverified")
+            return
+        try:
+            path = target / item.file
+            if path.is_symlink() or not path.resolve().is_relative_to(target):
+                handler._refuse(409, "backup_changed")
+                return
+            path = path.resolve()
+            info = path.stat()
+        except OSError:
+            handler._refuse(409, "backup_changed")
+            return
+        ticket = secrets.token_urlsafe(32)
+        with server.download_lock:
+            now = time.monotonic()
+            for expired, entry in list(server.download_tickets.items()):
+                if entry[3] <= now:
+                    del server.download_tickets[expired]
+            if len(server.download_tickets) >= 8:
+                del server.download_tickets[next(iter(server.download_tickets))]
+            server.download_tickets[ticket] = (path, info.st_size, info.st_mtime_ns, now + 60)
+        handler.send_json({"url": f"/download/{ticket}"})
 
     def create(handler: RequestHandler, match: re.Match[str], body: dict[str, object]) -> None:
         if body:
@@ -167,6 +206,12 @@ def register_backups(server: BeyinHTTPServer) -> None:
     server.register_upload(r"/api/v1/backups/upload", upload)
     server.register_write(r"/api/v1/backups/(?P<id>[0-9a-f]{12})/delete", delete)
     server.register_write(r"/api/v1/backups/(?![0-9a-f]{12}/delete$)[^/]+/delete", missing_view)
+    downloading = r"/api/v1/backups/(?P<id>[0-9a-f]{12})/download"
+    server.control_patterns.add(downloading)
+    server.register_write(downloading, download)
+    missing_download = r"/api/v1/backups/(?![0-9a-f]{12}/download$)[^/]+/download"
+    server.control_patterns.add(missing_download)
+    server.register_write(missing_download, missing_view)
     opening = r"/api/v1/backups/(?P<id>[0-9a-f]{12})/open"
     server.control_patterns.add(opening)
     server.register_write(opening, open_view)

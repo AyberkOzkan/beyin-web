@@ -29,8 +29,8 @@
 .vault-switch-row { min-width: 0; display: flex; flex-wrap: wrap; }
 .vault-switch-row > button:first-child { flex: 1; min-width: 0; }
 .vault-switch-row > .vault-switch-error { flex-basis: 100%; }
-.vault-switch-row > .vault-delete-button { width: 28px; height: 28px; padding: 6px; flex: none; border: 0; color: var(--muted); }
-.vault-switch-row > .vault-delete-button:hover { color: var(--ink); }
+.vault-switch-row > .vault-delete-button, .vault-switch-row > .vault-download-button { width: 28px; height: 28px; padding: 6px; flex: none; border: 0; color: var(--muted); }
+.vault-switch-row > .vault-delete-button:hover, .vault-switch-row > .vault-download-button:hover { color: var(--ink); }
 .vault-switch-row > .vault-delete-button[aria-disabled="true"] { color: color-mix(in srgb, var(--ink-soft) 45%, var(--card)); cursor: not-allowed; }
 .vault-switch button, .vault-backup-button { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font-size: 13px; line-height: 20px; }
 .vault-switch button { height: 28px; box-sizing: border-box; }
@@ -41,6 +41,9 @@
 .vault-switch-error, .vault-backup-result { display: block; margin-top: 4px; }
 .vault-switch-error, .vault-backup-result[role="alert"], #vault-pulse-error { color: var(--ink); }
 .vault-backup-actions { margin-top: 10px; }
+.vault-backup-sync { display: flex; align-items: flex-start; gap: 6px; margin: 0 0 10px; }
+.vault-backup-sync svg { width: 16px; height: 16px; flex: none; }
+.vault-backup-sync[hidden] { display: none; }
 .vault-backup-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; white-space: nowrap; }
 .vault-upload-button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font-size: 13px; line-height: 20px; }
 .vault-upload-button svg { width: 16px; height: 16px; flex: none; }

@@ -62,7 +62,9 @@ class BrowserTestCase(unittest.TestCase):
         options.add_argument("--disable-component-update")
         options.add_argument("--no-first-run")
         options.add_argument(f"--lang={BROWSER_LOCALE}")
-        options.add_experimental_option("prefs", {"intl.accept_languages": f"{BROWSER_LOCALE},tr"})
+        options.add_experimental_option("prefs", {
+            "intl.accept_languages": f"{BROWSER_LOCALE},tr", **getattr(cls, "edge_preferences", {}),
+        })
         options.set_capability("goog:loggingPrefs", {"browser": "ALL"})
         try:
             cls.driver = webdriver.Edge(service=Service(executable_path=executable), options=options)
