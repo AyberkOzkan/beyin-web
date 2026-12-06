@@ -2,6 +2,8 @@
 
 ## Yayımlanmamış
 
+- Yeni logo: karakalem beyin artık çizgili bir defter sayfasında; masaüstü kısayolu, uygulama penceresi ve yan menü aynı çizimi gösteriyor. Yan menüde logonun altında Beyin'in değil beyin-web'in sürümü yazıyor.
+
 - Geliştirme tarafında JS, CSS ve HTML statik denetimi (ESLint, Stylelint, html-validate) CI'da koşuyor; uygulamanın kendisine bağımlılık eklenmedi.
 
 ## 0.3.0 (2026-12-03)
