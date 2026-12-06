@@ -79,18 +79,23 @@ class IllustrationTests(unittest.TestCase):
         self.assertEqual(sizes, list(ICO_SIZES))
         self.assertEqual(struct.unpack(">II", (assets / "app-icon.png").read_bytes()[16:24]), (256, 256))
 
-    def test_sidebar_brand_is_the_icon_brain_without_its_tile(self) -> None:
+    def test_sidebar_brand_is_the_icon_on_its_notebook_page(self) -> None:
         text = brand_mark()
         self.assertEqual((IMAGES.parent / "brand-mark.svg").read_text(encoding="utf-8"), text)
-        self.assertIn('viewBox="30 34 196 180"', text)
-        self.assertNotIn("<rect", text)
-        self.assertIn("<rect", app_icon(256))
+        self.assertIn('viewBox="0 0 256 256" width="56" height="56"', text)
+        # The chosen logo (2026-12-06): a lined notebook page, with its red margin, in the sidebar and on the desktop alike.
+        for drawing in (text, app_icon(256), app_icon(16)):
+            self.assertIn('rx="46" fill="#F7F3EA"', drawing)
+            self.assertIn('stroke="#8FB0C8"', drawing)
+            self.assertIn('x1="50" y1="14" x2="50" y2="242" stroke="#C98478"', drawing)
+        # A small icon keeps every other rule only: twelve rules would turn to a grey wash at 16 px.
+        self.assertLess(app_icon(16).count('stroke="#8FB0C8"'), app_icon(256).count('stroke="#8FB0C8"'))
         points = [(float(x), float(y)) for x, y in re.findall(r"[ML](-?[0-9.]+) (-?[0-9.]+)", text)]
-        # The cut view box holds the whole brain: nothing is drawn outside it.
-        self.assertGreaterEqual(min(x for x, _ in points), 30)
-        self.assertLessEqual(max(x for x, _ in points), 226)
-        self.assertGreaterEqual(min(y for _, y in points), 34)
-        self.assertLessEqual(max(y for _, y in points), 214)
+        # Nothing is drawn off the page.
+        self.assertGreaterEqual(min(x for x, _ in points), 4)
+        self.assertLessEqual(max(x for x, _ in points), 252)
+        self.assertGreaterEqual(min(y for _, y in points), 4)
+        self.assertLessEqual(max(y for _, y in points), 252)
 
 
 if __name__ == "__main__":

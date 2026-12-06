@@ -1187,8 +1187,48 @@ DRAWINGS: dict[str, list[Callable[[Sketch], None]]] = {
 
 # --- app-icon: the shortcut on the desktop and in the application menu (256 x 256) ----------------------------
 
+NOTEBOOK_PAPER = "#F7F3EA"
+NOTEBOOK_RULE = "#8FB0C8"
+NOTEBOOK_MARGIN = "#C98478"
+
+
+def _notebook_tile(s: Sketch, hand: float, *, small: bool) -> None:
+    """A page torn from a lined notebook: blue rules, the red margin line, and a pencil outline round its corners.
+
+    Below 48 px every rule would melt into a grey wash, so a small icon keeps every other rule, drawn heavier."""
+    s.fills.append(f'<rect x="10" y="10" width="236" height="236" rx="46" fill="{NOTEBOOK_PAPER}"/>')
+    spacing, width = (34, 1.2 * hand) if small else (17, 1.2 * hand)
+    for y in range(44, 236, spacing):
+        # A rule stops at the rounded corners of the page.
+        corner = max(0, 56 - y, y - 200)
+        inset = 46 - math.sqrt(max(0.0, 46 ** 2 - corner ** 2)) if corner else 0
+        s.fills.append(f'<line x1="{18 + inset:.1f}" y1="{y}" x2="{238 - inset:.1f}" y2="{y}" '
+                       f'stroke="{NOTEBOOK_RULE}" stroke-width="{width:.2f}" opacity="0.45"/>')
+    s.fills.append(f'<line x1="50" y1="14" x2="50" y2="242" stroke="{NOTEBOOK_MARGIN}" stroke-width="{1.4 * hand:.2f}" opacity="0.55"/>')
+    # The outline of the tile is a pencil line too, so the paper does not look cut by a machine.
+    corner = [(10 + 46 - math.cos(step / 6 * math.pi / 2) * 46, 10 + 46 - math.sin(step / 6 * math.pi / 2) * 46) for step in range(7)]
+    tile = [*corner, *[(246 - (x - 10), y) for x, y in reversed(corner)], *[(246 - (x - 10), 246 - (y - 10)) for x, y in corner],
+            *[(x, 246 - (y - 10)) for x, y in reversed(corner)], corner[0]]
+    s.line(tile, weight=1.6 * hand, opacity=0.5, shake=0.6, passes=1)
+
+
+def _page_brain(s: Sketch, hand: float, detail: str) -> None:
+    """The brain drawn on the page, a little smaller and right of the margin line."""
+    original = s._stroke
+
+    def stroke(points: list[Point], weight: float, opacity: float, shake: float) -> None:
+        original([(14 + x * 0.92, 6 + y * 0.92) for x, y in points], weight * 0.92, opacity, max(0.25, shake * 0.92))
+
+    s._stroke = stroke  # type: ignore[method-assign]
+    try:
+        brain(s, hand, detail)
+    finally:
+        s._stroke = original  # type: ignore[method-assign]
+
+
 def app_icon(size: int) -> str:
-    """A pencil brain on a paper tile. A desktop may be dark, so the drawing brings its own sheet of paper.
+    """A pencil brain on a page of a lined notebook (Ayberk, 2026-12-06). A desktop may be dark, so the drawing
+    brings its own sheet of paper.
 
     Each pixel size gets its own drawing: below 48 px the fine folds and the shading would turn to grey mud,
     so a small icon keeps the outline and the two great furrows, drawn with a heavier hand. From 128 px up there
@@ -1196,23 +1236,18 @@ def app_icon(size: int) -> str:
     s = Sketch("app-icon", seed=size * 7 + 3)
     hand = {16: 3.6, 24: 2.8, 32: 2.3, 48: 1.75, 64: 1.5, 128: 1.15}.get(size, 1.0)
     fine = size >= 48
-    s.fills.append(f'<rect x="10" y="10" width="236" height="236" rx="46" fill="{PAPER}"/>')
-    # The outline of the tile is a pencil line too, so the paper does not look cut by a machine.
-    corner = [(10 + 46 - math.cos(step / 6 * math.pi / 2) * 46, 10 + 46 - math.sin(step / 6 * math.pi / 2) * 46) for step in range(7)]
-    tile = [*corner, *[(246 - (x - 10), y) for x, y in reversed(corner)], *[(246 - (x - 10), 246 - (y - 10)) for x, y in corner],
-            *[(x, 246 - (y - 10)) for x, y in reversed(corner)], corner[0]]
-    s.line(tile, weight=1.6 * hand, opacity=0.5, shake=0.6, passes=1)
-    brain(s, hand, "rich" if size >= 128 else "fine" if fine else "small")
+    _notebook_tile(s, hand, small=not fine)
+    _page_brain(s, hand, "rich" if size >= 128 else "fine" if fine else "small")
     return s.svg().replace(f'width="256" height="256"', f'width="{size}" height="{size}"', 1)
 
 
 def brand_mark() -> str:
-    """The same brain beside the name in the sidebar, without its tile: the page is already paper.
-
-    It takes the richest drawing, with its shading and the shadow it casts; the view box is cut to the brain."""
+    """The icon beside the name in the sidebar: the same notebook page and brain, so the page, the window and the
+    desktop show one mark. It takes the richest drawing with a firmer hand, as it is shown at about 56 px."""
     s = Sketch("app-icon", seed=41)
-    brain(s, 1.8, "rich")
-    return s.svg().replace('viewBox="0 0 256 256" width="256" height="256"', 'viewBox="30 34 196 180" width="62" height="57"', 1)
+    _notebook_tile(s, 1.8, small=False)
+    _page_brain(s, 1.8, "rich")
+    return s.svg().replace('width="256" height="256"', 'width="56" height="56"', 1)
 
 
 def _inside(polygon: list[Point], x: float, y: float) -> bool:
