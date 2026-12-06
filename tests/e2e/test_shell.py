@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from dataclasses import replace
 
+from beyin_web import __version__
 from beyin_web.http.server import create_server
 from beyin_web.domain.obsidian import obsidian_uri, obsidian_vault_uri
 from beyin_web.vault.records import make_rid
@@ -226,6 +227,8 @@ class ShellTests(BrowserTestCase):
         stamp.write_text("3.9.0\n", encoding="utf-8")
         self.open()
         self.wait_for("#brand-version")
+        # The brand shows beyin-web's own version, never Beyin's.
+        wait.until(lambda driver: driver.find_element(By.ID, "brand-version").text == f"v{__version__}")
         self.driver.execute_script("""
             window.beyinChanges = 0;
             window.beyinPulses = 0;

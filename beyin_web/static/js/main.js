@@ -260,7 +260,7 @@ function updatePulse(data) {
   const status = indicatorState(data);
   indicator.setAttribute("aria-label", t(status.key));
   indicator.replaceChildren(statusDot(status.tone, t(status.key)), t("shell.local"));
-  document.getElementById("brand-version").textContent = data.beyin.version ? t("shell.version", { version: data.beyin.version }) : t("shell.plainMode");
+  document.getElementById("brand-version").textContent = t("shell.version", { version: data.app_version });
   vaultCard.update(data);
   document.getElementById("vault-pulse-error").hidden = true;
   updateBackupView(data.backup_view);

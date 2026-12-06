@@ -68,6 +68,7 @@
   "backup_view": null,
   "first_run": null,
   "read_only": false,
+  "app_version": "VERSION",
   "beyin": {
     "available": true,
     "stamp": null,

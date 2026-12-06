@@ -23,6 +23,7 @@ from tests.support import REPO_ROOT
 from typing import cast
 from unittest.mock import Mock, patch
 
+from beyin_web import __version__
 from beyin_web.__main__ import bind_server, main, open_address, parse_args, serve
 from beyin_web.config import Settings
 from beyin_web.http.security import SECURITY_HEADERS
@@ -246,7 +247,8 @@ class ServerTests(ServerCase):
         self.assertEqual(status, 200)
         payload = json.loads(body)
         snapshot = self.source.snapshot()
-        self.assertEqual(set(payload), {"generation", "scanned_at", "records", "hidden_private", "beyin", "vault_name", "drawings", "obsidian_uri", "language", "backup_view", "read_only", "first_run"})
+        self.assertEqual(set(payload), {"generation", "scanned_at", "records", "hidden_private", "beyin", "vault_name", "drawings", "obsidian_uri", "language", "backup_view", "read_only", "first_run", "app_version"})
+        self.assertEqual(payload["app_version"], __version__)
         self.assertEqual(payload["vault_name"], self.vault.name)
         self.assertEqual(payload["drawings"], self.server.drawings)
         self.assertEqual(payload["generation"], snapshot.generation)

@@ -90,7 +90,9 @@ def normalize(payload: dict[str, object], vault: Path) -> dict[str, object]:
     if "path" not in payload:
         if payload["obsidian_uri"] != obsidian_vault_uri(str(vault)):
             raise RuntimeError("invalid obsidian_uri")
-        return {**payload, "obsidian_uri": obsidian_vault_uri("/vault")}
+        # The pulse carries beyin-web's version; a release bump must not rewrite the golden file.
+        version = {"app_version": "VERSION"} if "app_version" in payload else {}
+        return {**payload, "obsidian_uri": obsidian_vault_uri("/vault"), **version}
     path = payload["path"]
     if not isinstance(path, str) or payload["obsidian_uri"] != obsidian_uri(str(vault), path):
         raise RuntimeError("invalid obsidian_uri")

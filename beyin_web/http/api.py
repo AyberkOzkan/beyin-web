@@ -17,6 +17,7 @@ from threading import RLock
 from typing import TYPE_CHECKING, cast
 from urllib.parse import parse_qs, urlsplit
 
+from beyin_web import __version__
 from beyin_web.domain import goals as goal_model
 from beyin_web.domain import graph, journal
 from beyin_web.domain.obsidian import obsidian_uri, obsidian_vault_uri
@@ -208,6 +209,7 @@ class API:
                         "backup_view": self.server.settings.backup_view,
                         "first_run": first_run_info(self.server.settings),
                         "read_only": self.server.settings.read_only,
+                        "app_version": __version__,
                         "beyin": {"available": available, "stamp": stamp, "version": health["installed_version"],
                                   "up_to_date": health["up_to_date"]}}
                 if self.server.settings.beyin_disabled_reason is not None:
