@@ -109,7 +109,7 @@ class BeyinRuntimeTests(unittest.TestCase):
             ["context", "--no-sync", "--limit", "20", "--budget-chars", "20000", "--", "-tire ile başlayan"],
             ["context", "--no-sync", "--limit", "3", "--budget-chars", "800", "--project", "Çınar Projesi", "--", "İş parçacığı"],
         ])
-        self.assertEqual(ALLOWED_COMMANDS, frozenset({"doctor", "context", "companion-compact"}))
+        self.assertEqual(ALLOWED_COMMANDS, frozenset({"doctor", "context", "companion-compact", "bridge"}))
 
     def test_compact_exact_arguments_and_doctor_cache_invalidation(self) -> None:
         self.runtime.doctor()

@@ -1,0 +1,29 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 Ayberk Özkan, beyin-web (original author) */
+/* The same centred dialog as the backup and memory dialogs, only wider. */
+.bridge-dialog {
+  box-sizing: border-box;
+  width: 720px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 28px 30px;
+  border: 1px solid var(--sage-deep);
+  border-radius: 16px;
+  background: var(--paper);
+  color: inherit;
+  overflow-y: auto;
+}
+.bridge-dialog::backdrop { background: rgb(0 0 0 / 30%); }
+.bridge-dialog .drawer-heading h2 { font-size: 30px; }
+.bridge-agents, .bridge-roots { list-style: none; padding: 0; }
+.bridge-row { padding: 16px 0; border-bottom: 1px solid var(--line); }
+.bridge-row > .button, .bridge-editor > .button { margin: 4px 8px 4px 0; }
+.bridge-roots > li { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.bridge-roots input { flex: 1; min-width: 200px; }
+.bridge-roots small { flex-basis: 100%; }
+.bridge-dialog code { overflow-wrap: anywhere; }
+.bridge-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.bridge-dialog label { display: block; margin: 12px 0; }
+.bridge-dialog .bridge-installed-roots { padding-left: 20px; }
+.bridge-message:empty { display: none; }

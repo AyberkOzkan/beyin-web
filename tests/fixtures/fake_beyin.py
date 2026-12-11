@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shlex
 import sys
 import time
 from pathlib import Path
@@ -28,6 +29,13 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor")
+    bridge = commands.add_parser("bridge")
+    bridge.add_argument("--harness", choices=("claude", "codex"), required=True)
+    bridge.add_argument("--project-root", action="append", default=[])
+    action = bridge.add_mutually_exclusive_group(required=True)
+    action.add_argument("--print-config", action="store_true")
+    action.add_argument("--install", action="store_true")
+    action.add_argument("--uninstall", action="store_true")
     compact = commands.add_parser("companion-compact")
     compact.add_argument("--dry-run", action="store_true")
     context = commands.add_parser("context")
@@ -37,7 +45,46 @@ def main() -> int:
     context.add_argument("--project")
     context.add_argument("query")
     args = parser.parse_args(arguments)
-    if args.command == "companion-compact":
+    if args.command == "bridge":
+        error = os.environ.get("FAKE_BRIDGE_ERROR")
+        if error:
+            print(error, file=sys.stderr)
+            return 2
+        command = [sys.executable, str(Path.cwd() / ".claude/scripts/beyin_v3_bridge.py"),
+                   "--vault", str(Path.cwd()), "--harness", args.harness]
+        for root in args.project_root:
+            command.extend(("--project-root", root))
+        events = ("SessionStart", "Stop", "PreCompact", "SessionEnd", "PostToolUse")
+        hooks = {}
+        for event in events:
+            group = {"hooks": [{"type": "command", "command": shlex.join(command + ["--event", event]), "timeout": 3 if event == "SessionEnd" else 5}]}
+            if event == "PostToolUse":
+                group["matcher"] = "Edit|Write|apply_patch|MultiEdit|NotebookEdit"
+            hooks[event] = [group]
+        if args.print_config:
+            output = {"hooks": hooks}
+        else:
+            variable, directory, filename = (("CLAUDE_CONFIG_DIR", ".claude", "settings.json") if args.harness == "claude" else ("CODEX_HOME", ".codex", "hooks.json"))
+            target = Path(os.environ.get(variable) or Path.home() / directory) / filename
+            data = json.loads(target.read_text(encoding="utf-8-sig")) if target.exists() else {}
+            existing = data.setdefault("hooks", {})
+            for event, groups in list(existing.items()):
+                kept = []
+                for group in groups:
+                    other = [hook for hook in group.get("hooks", []) if "beyin_v3_bridge.py" not in hook.get("command", "")]
+                    if other:
+                        kept.append({**group, "hooks": other})
+                if kept:
+                    existing[event] = kept
+                else:
+                    del existing[event]
+            if args.install:
+                for event, groups in hooks.items():
+                    existing.setdefault(event, []).extend(groups)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            output = {"status": "installed" if args.install else "uninstalled"}
+    elif args.command == "companion-compact":
         mode = os.environ.get("FAKE_COMPACT_MODE", "planned")
         status = mode if mode != "planned" else ("planned" if args.dry_run else "compacted")
         output = {

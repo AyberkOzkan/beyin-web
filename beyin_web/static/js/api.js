@@ -76,7 +76,9 @@ export async function parse(response) {
       cache.clear();
       document.dispatchEvent(new CustomEvent("beyin:unauthorized"));
     }
-    throw new ApiError(data?.error?.code || "http_error", data?.error?.message || "http_error");
+    const error = new ApiError(data?.error?.code || "http_error", data?.error?.message || "http_error");
+    error.details = data?.error;
+    throw error;
   }
   if (data == null) throw new ApiError("invalid_response", "invalid_response");
   return data;

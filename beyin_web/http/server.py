@@ -88,6 +88,8 @@ class BeyinHTTPServer(ThreadingHTTPServer):
         self.api = register_api(self)
         from beyin_web.http.backups import register_backups
         register_backups(self)
+        from beyin_web.http.bridges import register_bridges
+        register_bridges(self)
         self.control_patterns.add(r"/api/v1/shutdown")
         self.register_write(r"/api/v1/shutdown", _stop)
         self.control_patterns.add(r"/api/v1/closing")

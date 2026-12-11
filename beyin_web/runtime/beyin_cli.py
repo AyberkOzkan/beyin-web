@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from threading import RLock
 
-ALLOWED_COMMANDS: frozenset[str] = frozenset({"doctor", "context", "companion-compact"})
+ALLOWED_COMMANDS: frozenset[str] = frozenset({"doctor", "context", "companion-compact", "bridge"})
 DOCTOR_CACHE_SECONDS: float = 30.0
 
 
@@ -102,6 +102,27 @@ class BeyinRuntime:
             self.forget_doctor()
             return result
 
+    def bridge_preview(self, harness: str, roots: Sequence[Path | str]) -> dict[str, object]:
+        return self._bridge(harness, roots, "--print-config")
+
+    def bridge_install(self, harness: str, roots: Sequence[Path | str]) -> dict[str, object]:
+        return self._bridge(harness, roots, "--install")
+
+    def bridge_uninstall(self, harness: str) -> dict[str, object]:
+        return self._bridge(harness, (), "--uninstall")
+
+    def _bridge(self, harness: str, roots: Sequence[Path | str], action: str) -> dict[str, object]:
+        arguments = ["--harness", harness]
+        for root in roots:
+            arguments.extend(("--project-root", str(root)))
+        arguments.append(action)
+        try:
+            return self._run("bridge", arguments)
+        except RuntimeUnavailable as error:
+            if not error.code.startswith("bridge_") and error.code != "root_missing":
+                raise RuntimeUnavailable("bridge_failed") from None
+            raise
+
     def _run(
         self, command: str, arguments: Sequence[str] = ()
     ) -> dict[str, object]:
@@ -109,6 +130,8 @@ class BeyinRuntime:
             raise ValueError(f"Unsupported command: {command}")
         if command == "companion-compact" and tuple(arguments) not in ((), ("--dry-run",)):
             raise ValueError("Companion compaction only accepts --dry-run or no arguments")
+        if command == "bridge":
+            self._validate_bridge(arguments)
         # Keep both safety arguments mandatory even for internal calls.
         if command == "context" and (
             len(arguments) < 3 or arguments[0] != "--no-sync" or arguments[-2] != "--"
@@ -137,6 +160,12 @@ class BeyinRuntime:
             except OSError as error:
                 raise RuntimeUnavailable("failed") from error
             if result.returncode != 0:
+                if command == "bridge":
+                    stderr = result.stderr or ""
+                    code = ("bridge_other_vault" if "owned by another vault" in stderr else
+                            "bridge_unidentified" if "ownership; preserved" in stderr else
+                            "root_missing" if "must exist" in stderr else "bridge_failed")
+                    raise RuntimeUnavailable(code)
                 raise RuntimeUnavailable("failed")
             try:
                 output = json.loads(result.stdout.lstrip("\ufeff"))
@@ -145,6 +174,33 @@ class BeyinRuntime:
             if not isinstance(output, dict):
                 raise RuntimeUnavailable("bad_output")
             return output
+
+    @staticmethod
+    def _validate_bridge(arguments: Sequence[str]) -> None:
+        harness = None
+        actions: list[str] = []
+        roots = 0
+        index = 0
+        while index < len(arguments):
+            arg = arguments[index]
+            if arg in {"--print-config", "--install", "--uninstall"}:
+                actions.append(arg)
+            elif arg in {"--harness", "--project-root"} and index + 1 < len(arguments):
+                index += 1
+                value = arguments[index]
+                if arg == "--harness":
+                    if harness is not None or value not in {"claude", "codex"}:
+                        raise ValueError("Invalid bridge harness")
+                    harness = value
+                else:
+                    if not Path(value).is_absolute() or value.startswith("--"):
+                        raise ValueError("Invalid bridge root")
+                    roots += 1
+            else:
+                raise ValueError("Invalid bridge arguments")
+            index += 1
+        if harness is None or len(actions) != 1 or (actions[0] != "--uninstall" and not roots):
+            raise ValueError("Invalid bridge arguments")
 
 
 def _mapping(value: object) -> Mapping[str, object]:
