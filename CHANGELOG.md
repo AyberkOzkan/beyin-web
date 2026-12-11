@@ -1,6 +1,6 @@
 # Değişiklikler
 
-## Yayımlanmamış
+## 0.4.0 (2026-12-12)
 
 - Ayarlar'daki “Ajan köprüleri” penceresinden Claude Code ve Codex için Beyin köprüsü kurulup kaldırılabiliyor: proje klasörleri seçilir, ajanın ayar dosyasına ne yazılacağı önce gösterilir, onaylanınca yazılır ve dosyanın yedeği alınır. beyin-web WSL'de çalışırken Windows'taki ajanlara da köprü kurar; bu köprü WSL kapalıyken WSL'i başlatmaz.
 
