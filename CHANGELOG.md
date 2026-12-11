@@ -2,6 +2,8 @@
 
 ## Yayımlanmamış
 
+- Yedekler parolayla kilitlenebiliyor: “Şimdi yedek al” penceresinde “Parolayla kilitle” seçilince yedek AES-256 ile şifrelenir, parola hiçbir yere kaydedilmez. Kilitli yedek başka bir bilgisayarda beyin-web'e yüklenip parolayla açılabilir. Aynı pencerede gizli notları yedeğe katmama seçeneği de var. Parolalı yedek için isteğe bağlı `cryptography` kütüphanesi gerekir.
+
 - Yedekler indirilebiliyor: yedek listesinde her yedeğin yanında bir indirme düğmesi var; indirmeden önce yedeğin gizli notları da içerdiği hatırlatılıyor. Yedek klasörü bir bulut eşitleme klasöründeyse (Dropbox, Google Drive ve benzerleri) uyarı gösteriliyor. Linux'ta yedek klasörü yalnızca kullanıcıya açık olarak oluşturuluyor.
 
 - Yeni logo: karakalem beyin artık çizgili bir defter sayfasında; masaüstü kısayolu, uygulama penceresi ve yan menü aynı çizimi gösteriyor. Yan menüde logonun altında Beyin'in değil beyin-web'in sürümü yazıyor.

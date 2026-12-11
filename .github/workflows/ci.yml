@@ -31,6 +31,7 @@ jobs:
         with:
           node-version: "24"
       - run: npm ci --no-audit --no-fund
+      - run: pip install -r tests/requirements.txt
       - run: python scripts/check.py quick --strict
 
   full:

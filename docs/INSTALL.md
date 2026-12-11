@@ -20,6 +20,8 @@ Komut bulunamıyorsa ya da sürüm 3.11'den eskiyse önce Python 3.11 ya da üst
 
 ## 2. Depoyu edinin ve klasöre girin
 
+Parolalı yedek isteğe bağlıdır ve `cryptography` kütüphanesini ister; kurulu değilse uygulama yine çalışır, yalnızca o seçenek görünmez. Linux: `sudo apt install python3-cryptography`; Windows: `py -m pip install cryptography`.
+
 Bu deponun sayfasındaki **Code → Download ZIP** ile dosyaları indirin ve ZIP'i açın; Git kullanıyorsanız kendi depo adresinizden klonlayabilirsiniz. İçinde `README.md`, `beyin_web` ve `scripts` bulunan klasörü bulun. Örnekler klasörü `projects/beyin-web` olarak yerleştirdiğinizi varsayar; başka yere açtıysanız yolu değiştirin.
 
 Linux ve macOS:
