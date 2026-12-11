@@ -2,3 +2,5 @@
 # beyin-web itself has no dependencies.
 selenium==4.51.0
 coverage==7.17.5
+# Optional at runtime (password-locked backups); CI installs it so those tests run.
+cryptography==51.0.1

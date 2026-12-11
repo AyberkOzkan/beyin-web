@@ -8,6 +8,7 @@ import shutil
 import tempfile
 import threading
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -197,6 +198,8 @@ class PageTestCase(BrowserTestCase):
         self.source = MarkdownSource(self.vault, min_interval=0)
         self.runtime = BeyinRuntime(self.vault, script=FIXTURES / "fake_beyin.py", enabled=self.beyin)
         server = create_server(self.settings, self.source, self.runtime)
+        # The real server stores the port it bound; a viewer opened from a backup is told to return to it.
+        self.settings = server.settings = replace(self.settings, port=server.server_address[1])
         server.api.clock = lambda: NOW
         server.api.tz = TZ
         thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)

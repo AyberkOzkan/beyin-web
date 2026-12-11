@@ -267,6 +267,12 @@ class MarkdownSource:
         with self._lock:
             self._last_check = None
 
+    def hidden_paths(self) -> set[str]:
+        self.snapshot()
+        with self._lock:
+            hidden, receipts = _hidden_receipts(self._cache)
+            return hidden | set(receipts)
+
     def snapshot(self) -> VaultSnapshot:
         with self._lock:
             now = time.monotonic()
@@ -343,3 +349,16 @@ class MarkdownSource:
                 self._check_interval = min(30, max(self._min_interval, 10 * duration))
             assert self._snapshot is not None
             return self._snapshot
+
+
+def private_paths(vault: Path) -> set[str]:
+    hidden = MarkdownSource(vault).hidden_paths()
+    for root, directories, names in os.walk(vault, followlinks=False):
+        directory = Path(root)
+        directories[:] = [name for name in directories if not (directory / name).is_symlink()
+                          and name not in {".git", "node_modules"}]
+        for name in names:
+            relative = (directory / name).relative_to(vault).as_posix()
+            if sensitive_path(relative):
+                hidden.add(relative)
+    return hidden

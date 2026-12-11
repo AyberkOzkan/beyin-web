@@ -3,6 +3,7 @@
 import { get, post } from "../api.js";
 import { el, icon } from "../dom.js";
 import { t, formatDate } from "../i18n.js";
+import { requestBackupPassword } from "./vault-switcher.js";
 
 export function firstRunDialog({ onDone = () => {} } = {}) {
   let newest;
@@ -87,14 +88,22 @@ export function firstRunDialog({ onDone = () => {} } = {}) {
     error.hidden = true;
     setBusy(true);
     try {
-      const result = await post(`/api/v1/backups/${encodeURIComponent(newest.id)}/${selected}`);
+      const endpoint = `/api/v1/backups/${encodeURIComponent(newest.id)}/${selected}`;
+      let result;
+      try { result = await post(endpoint); }
+      catch (failure) {
+        // A password-locked backup answers password_required before any work is done.
+        if (failure.code !== "password_required") throw failure;
+        result = await requestBackupPassword(value => post(endpoint, { password: value }),
+          { restore: selected === "restore" });
+      }
       if (selected === "open") { location.href = result.url; return; }
       restored = true;
       choices.hidden = description.hidden = later.hidden = proceed.hidden = true;
       success.textContent = t("backup.firstRun.success", { vault_name: result.vault_name });
       success.hidden = done.hidden = false;
       done.focus();
-    } catch (failure) { showError(failure); }
+    } catch (failure) { if (failure.code !== "cancelled") showError(failure); }
     finally { setBusy(false); }
   }
 

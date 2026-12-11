@@ -20,15 +20,17 @@ import urllib.parse
 import urllib.request
 import zipfile
 from dataclasses import replace
+from contextlib import redirect_stderr
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-from beyin_web import __version__
-from beyin_web.__main__ import bind_server, main, parse_args
+from beyin_web import __version__, backup_crypto
+from beyin_web.__main__ import bind_server, main, parse_args, serve
 from beyin_web.backup import (
     EXTRACTED_MARKER, MANIFEST, MAX_UPLOAD, create_backup, default_backup_dir, delete_backup, extract_backup,
     import_backup,
+    sweep_encrypted_copies, wipe_encrypted_copy,
     extracted_dir, first_run_info, first_run_pending, list_backups, open_backup, restore_backup, sync_service, verify_backup,
 )
 from beyin_web.config import Settings, load_settings
@@ -339,7 +341,7 @@ class BackupCase(unittest.TestCase):
             self.assertEqual(first_run_info(settings), value)
             self.assertEqual(listing.call_count, 1)
         self.assertEqual(value, {"count": 1, "dir": str(self.target), "newest": {
-            "id": info.id, "label": self.vault.name, "created_at": info.created_at}})
+            "id": info.id, "label": self.vault.name, "created_at": info.created_at, "encrypted": False}})
         self.assertIsNone(first_run_info(replace(settings, backup_view={"label": "Backup"})))
 
     def test_restore_preserves_existing_partial_directory(self) -> None:
@@ -753,7 +755,9 @@ class BackupCase(unittest.TestCase):
             f"from pathlib import Path\nPath({str(called)!r}).write_text('called', encoding='utf-8')\n",
             encoding="utf-8",
         )
-        info = self.create()
+        password = "portable viewer password" if getattr(self, "encrypted_view", False) else None
+        with patch("beyin_web.backup.data_directory", return_value=self.root / "creation-data"):
+            info = self.create(password=password)
         data = self.root / "data"
         environment = {"LOCALAPPDATA": str(data), "XDG_DATA_HOME": str(data)}
         if sys.platform == "darwin":
@@ -793,7 +797,7 @@ class BackupCase(unittest.TestCase):
 
                 try:
                     with patch("beyin_web.backup.subprocess.Popen", side_effect=spawn) as popen:
-                        address = open_backup(settings, info.id)
+                        address = open_backup(settings, info.id, password)
                         parsed = urllib.parse.urlsplit(address)
                         self.assertEqual(parsed.hostname, "127.0.0.1")
                         self.assertEqual(bool(parsed.query), token_enabled)
@@ -836,6 +840,165 @@ class BackupCase(unittest.TestCase):
                                 process.kill()
                                 process.wait(timeout=5)
                                 self.fail("Backup viewer did not stop after shutdown")
+                        if password is not None:
+                            self.assertFalse(extracted_dir(info.id).exists())
+
+
+    @unittest.skipUnless(backup_crypto.available(), "optional cryptography is unavailable")
+    def test_encrypted_real_viewer_wipes_on_shutdown(self) -> None:
+        self.encrypted_view = True
+        self.test_open_real_viewer_reuses_server_and_never_calls_beyin()
+
+    def test_private_exclusion_includes_sensitive_attachments_and_receipts(self) -> None:
+        additions = {
+            "notes/secret-source.md": "---\nvisibility: private\n---\n# Secret\n",
+            "private/secret.md": "# Sensitive\n",
+            "private/image.png": "sensitive attachment",
+            "receipts/private-reference.md": "---\nkind: receipt\ntype: receipt\nrefs:\n  - notes/secret-source.md\n---\n# Receipt\n",
+            "notes/public-backup.md": "# Public\n",
+        }
+        for name, content in additions.items():
+            path = self.vault / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        info = self.create(exclude_private=True)
+        with zipfile.ZipFile(self.target / info.file) as archive:
+            names = archive.namelist()
+            for name in additions:
+                self.assertEqual(name in names, name == "notes/public-backup.md", name)
+            manifest = json.loads(archive.read(MANIFEST))
+            self.assertIs(manifest["private_excluded"], True)
+            self.assertGreaterEqual(manifest["private_skipped"], 4)
+            self.assertEqual(manifest["schema"], 1)
+            self.assertNotIn("secret-source", json.dumps(manifest))
+        self.assertIs(info.private_excluded, True)
+        plain = self.create()
+        self.assertIs(plain.private_excluded, False)
+        with zipfile.ZipFile(self.target / plain.file) as archive:
+            self.assertTrue(set(additions).issubset(archive.namelist()))
+
+    def test_missing_encryption_rejects_creation_without_writing(self) -> None:
+        with patch.object(backup_crypto, "available", return_value=False):
+            with self.assertRaisesRegex(RuntimeError, "^encryption_unavailable$"):
+                self.create(password="a strong password")
+        self.assertFalse(self.target.exists())
+
+    @unittest.skipUnless(backup_crypto.available(), "optional cryptography is unavailable")
+    def test_encrypted_creation_import_open_restore_and_temporary_cleanup(self) -> None:
+        password = "portable password 41"
+        data = self.root / "data"
+        settings = Settings(vault=self.vault, config_dir=self.root / "config", backup_dir=self.target,
+                            token_enabled=False)
+        with patch("beyin_web.backup.data_directory", return_value=data):
+            item = self.create(password=password, exclude_private=True)
+            self.assertEqual({p.name for p in self.target.iterdir()}, {item.file, item.file + ".sha256"})
+            self.assertTrue(item.file.endswith(".bwenc"))
+            self.assertEqual(list((data / "tmp").iterdir()), [])
+            listed = list_backups(self.target)[0]
+            self.assertTrue(listed.encrypted)
+            self.assertIsNone(listed.files)
+            self.assertIsNone(listed.counts)
+            self.assertIsNone(listed.beyin_version)
+            self.assertIsNone(listed.private_excluded)
+            self.assertEqual(listed.vault_name, self.vault.name)
+            self.assertEqual(datetime.fromisoformat(listed.created_at).strftime("%Y%m%d-%H%M%S"), "20261127-193000")
+            for value, code in ((None, "password_required"), ("wrong password", "backup_password")):
+                with patch("beyin_web.backup.running.find_running", return_value=None):
+                    with self.assertRaisesRegex(ValueError, f"^{code}$"):
+                        open_backup(settings, item.id, value)
+                self.assertEqual(list((data / "tmp").iterdir()), [])
+            with patch("beyin_web.backup.running.find_running", side_effect=[None, 7374]), \
+                    patch("beyin_web.backup.subprocess.Popen") as spawn:
+                self.assertEqual(open_backup(settings, item.id, password), "http://127.0.0.1:7374/")
+                self.assertIn("--wipe-on-exit", spawn.call_args.args[0])
+                self.assertNotIn(password, repr(spawn.call_args))
+            destination = extracted_dir(item.id)
+            self.assertEqual(json.loads((destination / EXTRACTED_MARKER).read_text(encoding="utf-8")), {"encrypted": True})
+            with patch("beyin_web.backup.running.find_running", return_value=7374), \
+                    patch.object(backup_crypto, "decrypt_file") as decrypt:
+                self.assertEqual(open_backup(settings, item.id), "http://127.0.0.1:7374/")
+                decrypt.assert_not_called()
+            restored = restore_backup(settings, item.id, password)
+            for path in destination.rglob("*"):
+                if path.is_file() and path.name != EXTRACTED_MARKER:
+                    self.assertEqual(path.read_bytes(), (restored / path.relative_to(destination)).read_bytes())
+            self.assertTrue((restored / ".beyin-web-restored").exists())
+            self.assertEqual(list((data / "tmp").iterdir()), [])
+            raw = (self.target / item.file).read_bytes()
+            target = self.root / "imported"
+            imported = import_backup(target, io.BytesIO(raw), len(raw), now=self.now, filename=item.file)
+            self.assertEqual(imported.file, item.file)
+            self.assertTrue(imported.encrypted)
+            with self.assertRaisesRegex(RuntimeError, "^backup_exists$"):
+                import_backup(target, io.BytesIO(raw), len(raw), now=self.now, filename=item.file)
+            wipe_encrypted_copy(destination)
+            self.assertFalse(destination.exists())
+            self.assertTrue(restored.exists())
+
+    @unittest.skipUnless(backup_crypto.available(), "optional cryptography is unavailable")
+    def test_encryption_failure_cleans_plain_and_encrypted_temporary_files(self) -> None:
+        with patch("beyin_web.backup.data_directory", return_value=self.root / "data"), \
+                patch.object(backup_crypto, "encrypt_file", side_effect=OSError("encryption failed")):
+            with self.assertRaises(OSError):
+                self.create(password="portable password")
+        self.assertEqual(list(self.target.iterdir()), [])
+        self.assertEqual(list((self.root / "data" / "tmp").iterdir()), [])
+
+    def test_wipe_on_exit_and_startup_sweep_require_encrypted_marker_and_managed_path(self) -> None:
+        data = self.root / "data"
+        root = data / "backups"
+        paths = [root / name for name in ("encrypted", "plain", "unmarked", "active")]
+        outside = self.root / "unmanaged-wipe-copy"
+        for path in (*paths, outside):
+            path.mkdir(parents=True)
+        encrypted, plain, unmarked, active = paths
+        for path in (encrypted, active, outside):
+            (path / EXTRACTED_MARKER).write_text('{"encrypted": true}', encoding="utf-8")
+        (plain / EXTRACTED_MARKER).write_text("old checksum", encoding="utf-8")
+
+        class FakeServer:
+            settings = Settings(vault=encrypted)
+
+            def serve_forever(self) -> None:
+                raise KeyboardInterrupt
+
+            def server_close(self) -> None:
+                pass
+
+        with patch("beyin_web.backup.data_directory", return_value=data), \
+                patch("beyin_web.__main__.running_state.remove_running"):
+            serve(FakeServer(), None, wipe_on_exit=True)
+            self.assertFalse(encrypted.exists())
+            for path in (plain, unmarked, outside):
+                FakeServer.settings = Settings(vault=path)
+                serve(FakeServer(), None, wipe_on_exit=True)
+                self.assertTrue(path.exists())
+            encrypted.mkdir()
+            (encrypted / EXTRACTED_MARKER).write_text('{"encrypted": true}', encoding="utf-8")
+            with patch("beyin_web.backup.running.find_running", side_effect=lambda path, *_args, **_kw: 7374 if path == active else None):
+                sweep_encrypted_copies(self.root / "config")
+            self.assertFalse(encrypted.exists())
+            self.assertTrue(active.exists())
+            self.assertTrue(plain.exists())
+
+    def test_cli_encrypt_requires_terminal_and_exclude_private_creates_backup(self) -> None:
+        for language in ("tr", "en"):
+            with patch("beyin_web.__main__.config_directory", return_value=self.root / "config"), \
+                    patch("beyin_web.__main__.sys.stdin") as terminal, \
+                    patch("beyin_web.__main__.notify") as notify:
+                terminal.isatty.return_value = False
+                code = main(["--vault", str(self.vault), "--backup-dir", str(self.target),
+                             "--backup", "--encrypt", "--lang", language])
+                self.assertEqual(code, 2)
+                self.assertIn("--encrypt", notify.call_args.args[0])
+        with patch("beyin_web.__main__.config_directory", return_value=self.root / "config"):
+            self.assertEqual(main(["--vault", str(self.vault), "--backup-dir", str(self.target),
+                                   "--backup", "--exclude-private"]), 0)
+        self.assertTrue(list_backups(self.target)[0].private_excluded)
+        for option in ("--encrypt", "--exclude-private"):
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+                parse_args([option])
+            self.assertEqual(error.exception.code, 2)
 
 
 class BackupAPICase(unittest.TestCase):
@@ -1245,7 +1408,7 @@ class BackupAPICase(unittest.TestCase):
         self.start_server()
         status, payload = self.request("GET")
         self.assertEqual(status, 200)
-        self.assertEqual(payload, {"dir": str(self.target.resolve()), "items": [], "last": None, "limit": 5, "sync": None})
+        self.assertEqual(payload, {"dir": str(self.target.resolve()), "items": [], "last": None, "limit": 5, "sync": None, "encryption": backup_crypto.available()})
         status, created = self.request("POST", {})
         self.assertEqual(status, 201)
         status, payload = self.request("GET")
@@ -1322,3 +1485,93 @@ class BackupAPICase(unittest.TestCase):
             self.assertEqual(self.request("POST", {}, origin=False, path=path)[0], 403)
             self.assertEqual(self.request("POST", {}, path="/api/v1/backups/not-an-id/open")[0], 404)
         opening.assert_not_called()
+
+    def test_unavailable_encryption_and_password_request_validation(self) -> None:
+        self.start_server()
+        with patch.object(backup_crypto, "available", return_value=False):
+            self.assertIs(self.request("GET")[1]["encryption"], False)
+            status, payload = self.request("POST", {"password": "portable password"})
+            self.assertEqual((status, payload["error"]["code"]), (409, "encryption_unavailable"))
+        for body in ({"exclude_private": 1}, {"exclude_private": "yes"}, {"password": None},
+                     {"password": 123}, {"unknown": True}):
+            with self.subTest(body=body):
+                self.assertEqual(self.request("POST", body)[0], 400)
+        status, payload = self.request("POST", {"password": "short"})
+        self.assertEqual((status, payload["error"]["code"]), (400, "password_weak"))
+        _, item = self.request("POST", {"exclude_private": True})
+        self.assertIs(item["private_excluded"], True)
+        for action in ("open", "restore"):
+            status, payload = self.request("POST", {"password": "portable password"},
+                                           path=f'/api/v1/backups/{item["id"]}/{action}')
+            self.assertEqual((status, payload["error"]["code"]), (400, "bad_request"))
+
+    @unittest.skipUnless(backup_crypto.available(), "optional cryptography is unavailable")
+    def test_encrypted_api_password_errors_open_restore_and_no_password_in_stderr(self) -> None:
+        self.start_server()
+        password = "do not disclose this password"
+        captured = io.StringIO()
+        data = self.root / "data"
+        with redirect_stderr(captured), patch("beyin_web.backup.data_directory", return_value=data):
+            status, item = self.request("POST", {"password": password})
+            self.assertEqual(status, 201)
+            self.assertTrue(item["encrypted"])
+            self.assertEqual(self.request("GET")[1]["items"], [item])
+            for action in ("open", "restore"):
+                endpoint = f'/api/v1/backups/{item["id"]}/{action}'
+                for body, expected, code in (({}, 400, "password_required"),
+                                             ({"password": password + "wrong"}, 422, "backup_password")):
+                    with patch("beyin_web.backup.running.find_running", return_value=None):
+                        actual, payload = self.request("POST", body, path=endpoint)
+                    self.assertEqual((actual, payload["error"]["code"]), (expected, code))
+                    self.assertNotIn(password, json.dumps(payload))
+                with patch.object(backup_crypto, "available", return_value=False), \
+                        patch("beyin_web.backup.running.find_running", return_value=None):
+                    actual, payload = self.request("POST", {"password": password}, path=endpoint)
+                self.assertEqual((actual, payload["error"]["code"]), (409, "encryption_unavailable"))
+            with patch("beyin_web.backup.running.find_running", side_effect=[None, 7374]), \
+                    patch("beyin_web.backup.subprocess.Popen"):
+                actual, payload = self.request("POST", {"password": password},
+                                               path=f'/api/v1/backups/{item["id"]}/open')
+            self.assertEqual(actual, 200)
+            self.assertTrue(payload["url"].startswith("http://127.0.0.1:7374/"))
+            actual, payload = self.request("POST", {"password": password},
+                                           path=f'/api/v1/backups/{item["id"]}/restore')
+            self.assertEqual(actual, 201)
+            restored = self.vault.with_name(payload["vault_name"])
+            for path in self.vault.rglob("*"):
+                if path.is_file() and not path.is_symlink() and not {".git", "node_modules"}.intersection(path.relative_to(self.vault).parts):
+                    self.assertEqual(path.read_bytes(), (restored / path.relative_to(self.vault)).read_bytes())
+            self.assertEqual(list((data / "tmp").iterdir()), [])
+            self.assertNotIn(password, json.dumps(item))
+            self.assertNotIn(password, json.dumps(payload))
+        self.assertNotIn(password, captured.getvalue())
+
+    @unittest.skipUnless(backup_crypto.available(), "optional cryptography is unavailable")
+    def test_encrypted_upload_download_and_invalid_header(self) -> None:
+        self.start_server()
+        with patch("beyin_web.backup.data_directory", return_value=self.root / "data"):
+            item = create_backup(self.vault, self.root / "source", now=datetime.now(timezone.utc),
+                                 beyin_version=None, password="portable password")
+        raw = (self.root / "source" / item.file).read_bytes()
+        headers = {"Content-Type": "application/octet-stream", "X-Beyin-Web-File": urllib.parse.quote(item.file)}
+        status, payload, _ = self.upload_request(raw, changes=headers)
+        self.assertEqual(status, 201)
+        self.assertTrue(payload["encrypted"])
+        self.assertEqual(self.request("GET")[1]["items"], [payload])
+        status, duplicate, _ = self.upload_request(raw, changes=headers)
+        self.assertEqual((status, duplicate["error"]["code"]), (409, "backup_exists"))
+        status, invalid, _ = self.upload_request(b"invalid header", changes=headers)
+        self.assertEqual((status, invalid["error"]["code"]), (422, "backup_invalid"))
+        url = self.download_ticket(payload["id"])
+        status, downloaded, response_headers = self.download_request("GET", url)
+        self.assertEqual(status, 200)
+        self.assertEqual(downloaded, raw)
+        self.assertEqual(response_headers["Content-Type"], "application/octet-stream")
+
+    def test_invalid_encrypted_upload_is_checked_without_library(self) -> None:
+        self.start_server()
+        with patch.object(backup_crypto, "available", return_value=False):
+            status, payload, _ = self.upload_request(b"bad header", changes={
+                "Content-Type": "application/octet-stream", "X-Beyin-Web-File": "backup.bwenc",
+            })
+        self.assertEqual((status, payload["error"]["code"]), (422, "backup_invalid"))

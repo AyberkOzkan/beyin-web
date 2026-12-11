@@ -3,11 +3,23 @@
 from __future__ import annotations
 
 import tempfile
+import unittest
+from unittest.mock import patch
 from datetime import datetime, timezone
 from pathlib import Path
 
-from beyin_web.backup import create_backup, list_backups
+from beyin_web.backup import create_backup, extracted_dir, list_backups
+from beyin_web import backup_crypto
 from tests.e2e.support import PageTestCase
+
+
+def assert_expected_failures(case: PageTestCase, endpoint: str, statuses: list[int]) -> None:
+    """A locked backup answers 400 password_required, then 422 for a wrong password; the browser logs both."""
+    errors = case.console_errors()
+    case.assertEqual([entry.get("source") for entry in errors], ["network"] * len(statuses), errors)
+    for entry, status in zip(errors, statuses):
+        case.assertIn(endpoint + " - Failed to load resource", entry["message"])
+        case.assertIn(f"status of {status} ", entry["message"])
 
 
 class BackupTests(PageTestCase):
@@ -263,6 +275,8 @@ class BackupTests(PageTestCase):
         self.assertEqual(self.backup_dir.parent, self.vault.parent)
         self.assertNotEqual(self.backup_dir, self.vault)
         self.wait_for(".vault-backup-button").click()
+        self.wait_for("#backup-create-dialog[open]")
+        self.wait_for(".backup-create-confirm").click()
         self.wait_until(lambda driver: self.text(".vault-backup-result") == self.messages["backup.done"], timeout=15)
         self.assertEqual(len(list(self.backup_dir.glob("*.zip"))), 1)
         self.wait_until(lambda driver: len(self.all(".vault-switch-row > button:first-child")) == 2)
@@ -323,6 +337,97 @@ class BackupTests(PageTestCase):
         self.wait_until(lambda driver: trigger.get_attribute("aria-expanded") == "false")
         self.assertEqual(self.wait_for("#vault-status").rect["height"], card_height)
         self.assertEqual(self.console_errors(), [])
+
+
+    def test_create_dialog_without_encryption_and_private_exclusion(self) -> None:
+        with patch.object(backup_crypto, "available", return_value=False):
+            self.open()
+            self.wait_for('.home-page[aria-busy="false"]')
+            self.wait_for(".vault-trigger").click()
+            self.wait_for(".vault-popover:popover-open")
+            self.wait_for(".vault-backup-button").click()
+            self.wait_for("#backup-create-dialog[open]")
+            self.assertEqual(self.all("#backup-create-dialog #backup-encrypt"), [])
+            self.assertTrue(self.wait_for(".backup-create-no-encryption").is_displayed())
+            self.wait_for("#backup-exclude-private").click()
+            self.wait_for(".backup-create-confirm").click()
+            self.wait_until(lambda driver: self.text(".vault-backup-result") == self.messages["backup.done"])
+            self.assertTrue(list_backups(self.backup_dir)[0].private_excluded)
+            self.assertEqual(self.console_errors(), [])
+
+    @unittest.skipUnless(backup_crypto.available(), "optional cryptography is unavailable")
+    def test_password_validation_lock_row_and_open_with_password(self) -> None:
+        from selenium.webdriver.common.keys import Keys
+
+        self.open()
+        self.wait_for('.home-page[aria-busy="false"]')
+        card_height = self.wait_for("#vault-status").rect["height"]
+        self.wait_for(".vault-trigger").click()
+        self.wait_for(".vault-popover:popover-open")
+        self.wait_for(".vault-backup-button").click()
+        self.wait_for("#backup-create-dialog[open]")
+        self.wait_for("#backup-encrypt").click()
+        password = self.wait_for("#backup-password")
+        repeat = self.wait_for("#backup-password-repeat")
+        password.send_keys("short")
+        repeat.send_keys("short")
+        self.wait_for(".backup-create-confirm").click()
+        self.assertEqual(self.text("#backup-create-dialog small[role=alert]"), self.messages["backup.create.passwordShort"])
+        password.clear()
+        password.send_keys("portable password")
+        self.wait_for(".backup-create-confirm").click()
+        self.assertEqual(self.text("#backup-create-dialog small[role=alert]"), self.messages["backup.create.passwordMismatch"])
+        repeat.clear()
+        repeat.send_keys("portable password")
+        self.wait_for(".backup-create-cancel").click()
+        self.wait_until(lambda driver: not self.all("#backup-create-dialog[open]"))
+        # The close event clears the fields and reopens the switcher a task later.
+        self.wait_until(lambda driver: password.get_attribute("value") == repeat.get_attribute("value") == "")
+        self.wait_for(".vault-popover:popover-open")
+        self.wait_for(".vault-backup-button").click()
+        self.wait_for("#backup-encrypt").click()
+        password.send_keys("portable password")
+        repeat.send_keys("portable password")
+        self.wait_for(".backup-create-confirm").click()
+        self.wait_until(lambda driver: self.text(".vault-backup-result") == self.messages["backup.done"], timeout=20)
+        self.assertEqual(password.get_attribute("value"), "")
+        self.assertEqual(repeat.get_attribute("value"), "")
+        self.assertEqual(self.wait_for("#vault-status").rect["height"], card_height)
+        self.wait_for(".vault-popover:popover-open")
+        row = self.wait_for('.vault-switch-row > button[aria-label*="' + self.messages["backup.encrypted"] + '"]')
+        self.assertTrue(row.find_elements("css selector", 'use[href$="lock"]'))
+        row.click()
+        self.wait_for("#backup-password-dialog[open]")
+        field = self.wait_for('#backup-password-dialog input[type="password"]')
+        field.send_keys("wrong password")
+        self.wait_for(".backup-password-confirm").click()
+        self.wait_until(lambda driver: self.text("#backup-password-dialog [role=alert]") == self.messages["backup.error.backup_password"])
+        self.assertEqual(self.driver.switch_to.active_element, field)
+        self.driver.execute_script("window.closedPasswordField = arguments[0]", field)
+        field.send_keys(Keys.ESCAPE)
+        self.wait_until(lambda driver: not self.all("#backup-password-dialog[open]"))
+        self.assertEqual(self.driver.execute_script("return window.closedPasswordField.value"), "")
+        assert_expected_failures(self, "/open", [400, 422])
+        self.wait_for(".vault-popover:popover-open")
+        self.wait_until(lambda driver: driver.switch_to.active_element == row)
+        row.click()
+        self.wait_for("#backup-password-dialog[open]")
+        self.wait_for('#backup-password-dialog input[type="password"]').send_keys("portable password")
+        previous = self.driver.current_url
+        self.wait_for(".backup-password-confirm").click()
+        self.wait_until(lambda driver: driver.current_url != previous, timeout=20)
+        self.wait_for("#backup-banner")
+        assert_expected_failures(self, "/open", [400])
+        copy = extracted_dir(list_backups(self.backup_dir)[0].id)
+        self.assertTrue(copy.is_dir())
+        stopped = self.driver.execute_async_script("""
+            const done = arguments[0];
+            import('/static/js/api.js').then(api => api.post('/api/v1/shutdown'))
+                .then(() => done(true), () => done(false));
+        """)
+        self.assertTrue(stopped)
+        # The viewer of a password-locked backup removes its plain-text copy when it stops.
+        self.wait_until(lambda driver: not copy.exists(), timeout=15)
 
 
 class BackupViewTests(PageTestCase):
@@ -458,6 +563,38 @@ class FirstRunBackupTests(PageTestCase):
         self.assert_no_overflow((1024, 1440))
         self.wait_for(".first-run-done").click()
         self.wait_until(lambda driver: not self.all(".first-run-dialog[open]"))
+        self.assertEqual(self.console_errors(), [])
+
+    @unittest.skipUnless(backup_crypto.available(), "optional cryptography is unavailable")
+    def test_restore_of_a_locked_backup_asks_for_the_password(self) -> None:
+        for path in self.backup_dir.iterdir():
+            path.unlink()
+        create_backup(self.vault, self.backup_dir, now=datetime(2026, 11, 29, tzinfo=timezone.utc),
+                      beyin_version=None, password="portable password")
+        self.restart_server()
+        self.marker = self.server.settings.config_dir / "first-run"
+        self.marker.parent.mkdir(parents=True, exist_ok=True)
+        self.marker.touch()
+        self.open()
+        self.wait_for(".first-run-dialog[open]")
+        self.wait_for('.first-run-choice[data-choice="restore"]').click()
+        self.wait_for(".first-run-proceed").click()
+        self.wait_for("#backup-password-dialog[open]")
+        self.assertEqual(self.text(".backup-password-confirm"), self.messages["backup.password.restore"])
+        field = self.wait_for('#backup-password-dialog input[type="password"]')
+        field.send_keys("wrong password")
+        self.wait_for(".backup-password-confirm").click()
+        self.wait_until(lambda driver: self.text("#backup-password-dialog [role=alert]")
+                        == self.messages["backup.error.backup_password"])
+        self.assertIsNotNone(self.driver.find_element("css selector", ".first-run-error").get_attribute("hidden"))
+        assert_expected_failures(self, "/restore", [400, 422])
+        field.clear()
+        field.send_keys("portable password")
+        self.wait_for(".backup-password-confirm").click()
+        self.wait_for(".first-run-success:not([hidden])", timeout=20)
+        self.assertEqual(self.all("#backup-password-dialog"), [])
+        destination = self.vault.with_name(f"{self.vault.name} (yedekten)")
+        self.assertTrue((destination / "notes").is_dir())
         self.assertEqual(self.console_errors(), [])
 
     def test_without_marker_no_dialog_is_shown(self) -> None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import errno
+import getpass
 import json
 import os
 import shutil
@@ -74,6 +75,13 @@ MESSAGES["tr"].update({
     "backup_failed": "Yedek alınamadı: {reason}",
     "backup_exclusive": "--backup, --install veya --uninstall ile birlikte kullanılamaz.",
     "backup_view_directory": "--backup-view için --backup-dir gereklidir.",
+    "backup_options": "--exclude-private ve --encrypt yalnızca --backup ile kullanılabilir.",
+    "encrypt_terminal": "--encrypt parolayı yalnızca terminalden okur.",
+    "password_prompt": "Parola: ",
+    "password_repeat": "Parola (tekrar): ",
+    "password_mismatch": "Parolalar aynı değil.",
+    "password_weak": "Parola 10 ile 1024 karakter arasında olmalıdır.",
+    "encryption_unavailable": "Parolalı yedek için cryptography kütüphanesi gerekir.",
 })
 MESSAGES["en"].update({
     "backup_limit": "At most 5 backups are kept. Delete one from {dir} to take a new backup.",
@@ -81,6 +89,13 @@ MESSAGES["en"].update({
     "backup_failed": "Backup failed: {reason}",
     "backup_exclusive": "--backup cannot be combined with --install or --uninstall.",
     "backup_view_directory": "--backup-view requires --backup-dir.",
+    "backup_options": "--exclude-private and --encrypt require --backup.",
+    "encrypt_terminal": "--encrypt reads the password only from a terminal.",
+    "password_prompt": "Password: ",
+    "password_repeat": "Password (again): ",
+    "password_mismatch": "The passwords do not match.",
+    "password_weak": "The password must contain 10 to 1024 characters.",
+    "encryption_unavailable": "Password-locked backups require cryptography.",
 })
 
 
@@ -105,6 +120,9 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--install", action="store_true")
     parser.add_argument("--uninstall", action="store_true")
     parser.add_argument("--backup", action="store_true")
+    parser.add_argument("--exclude-private", action="store_true")
+    parser.add_argument("--encrypt", action="store_true")
+    parser.add_argument("--wipe-on-exit", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--backup-dir", type=Path)
     parser.add_argument("--backup-view", help=argparse.SUPPRESS)
     parser.add_argument("--home-port", type=int, default=7373, help=argparse.SUPPRESS)
@@ -124,6 +142,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         parser.error(text["install_exclusive"])
     if args.backup and (args.install or args.uninstall):
         parser.error(text["backup_exclusive"])
+    if (args.encrypt or args.exclude_private) and not args.backup:
+        parser.error(text["backup_options"])
     if not 1 <= args.home_port <= 65535:
         parser.error(text["port_range"])
     if args.backup_view is not None:
@@ -207,7 +227,7 @@ def _watch_idle(server: BeyinHTTPServer, seconds: float, stopped: threading.Even
     server.shutdown()
 
 
-def serve(server: ThreadingHTTPServer, idle_exit: int | None) -> None:
+def serve(server: ThreadingHTTPServer, idle_exit: int | None, *, wipe_on_exit: bool = False) -> None:
     watcher: threading.Thread | None = None
     stopped: threading.Event | None = None
     application = cast(BeyinHTTPServer, server)
@@ -231,6 +251,10 @@ def serve(server: ThreadingHTTPServer, idle_exit: int | None) -> None:
             watcher.join()
         running_state.remove_running(application)
         server.server_close()
+        if wipe_on_exit:
+            from beyin_web.backup import wipe_encrypted_copy
+
+            wipe_encrypted_copy(application.settings.vault)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -299,15 +323,28 @@ def main(argv: Sequence[str] | None = None) -> int:
             from beyin_web.backup import backup_dir, create_backup
 
             try:
+                password = None
+                if args.encrypt:
+                    if sys.stdin is None or not sys.stdin.isatty():
+                        notify(text["encrypt_terminal"])
+                        return 2
+                    password = getpass.getpass(text["password_prompt"])
+                    if password != getpass.getpass(text["password_repeat"]):
+                        notify(text["password_mismatch"])
+                        return 2
                 item = create_backup(
                     settings.vault, backup_dir(settings), now=datetime.now().astimezone(),
                     beyin_version=BeyinRuntime(settings.vault, enabled=settings.beyin_enabled).stamped_version(),
+                    exclude_private=args.exclude_private, password=password,
                 )
-            except (OSError, ValueError, RuntimeError) as error:
+            except (OSError, ValueError, RuntimeError, EOFError, KeyboardInterrupt) as error:
                 if str(error) == "backup_limit":
                     notify(text["backup_limit"].format(dir=backup_dir(settings)))
                     return 1
                 reason = str(error) if str(error) in {"backup_busy", "backup_dir_inside_vault"} else "backup_failed"
+                if str(error) in {"password_weak", "encryption_unavailable"}:
+                    notify(text[str(error)])
+                    return 2
                 notify(text["backup_failed"].format(reason=reason))
                 return 2
             print(text["backup_written"].format(path=backup_dir(settings) / item.file), flush=True)
@@ -321,6 +358,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             if settings.open_browser:
                 open_address(address, settings.app_window)
             return 0
+        if settings.backup_view is None:
+            from beyin_web.backup import sweep_encrypted_copies
+
+            sweep_encrypted_copies(settings.config_dir)
         runtime = BeyinRuntime(settings.vault, enabled=settings.beyin_enabled)
         if not runtime.available and sys.stderr is not None:
             print(text["plain_mode"], file=sys.stderr)
@@ -345,7 +386,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             open_address(address, settings.app_window)
         except OSError:
             notify(text["browser_failed"])
-    serve(server, settings.idle_exit)
+    if args.wipe_on_exit:
+        serve(server, settings.idle_exit, wipe_on_exit=True)
+    else:
+        serve(server, settings.idle_exit)
     return 0
 
 

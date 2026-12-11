@@ -102,6 +102,16 @@ FAILED (errors=1, skipped=1)
         self.assertEqual(len(parsed["e2e"].skips), 1)
         self.assertEqual(summarise_counts("e2e", parsed["e2e"], include_e2e=True).status, "failed")
 
+    def test_missing_optional_cryptography_fails_only_in_strict_mode(self) -> None:
+        counts = Counts(passed=3, skips=[("tests.unit.test_backup_crypto.CryptoTests", "optional cryptography is unavailable"),
+                                         ("tests.e2e.test_backups.BackupTests", "optional cryptography is unavailable")])
+        for name in ("python", "e2e"):
+            with self.subTest(name=name):
+                step = summarise_counts(name, counts, include_e2e=True)
+                self.assertEqual(step.status, "passed")
+                self.assertIn("2 skipped (optional cryptography not installed)", step.detail)
+                self.assertEqual(summarise_counts(name, counts, include_e2e=True, strict=True).status, "unavailable")
+
     def test_unrecognised_skip_is_missing(self) -> None:
         self.assertEqual(summarise_counts("python", Counts(skips=[("tests.repo.test_privacy.PrivacyTests", "git unavailable")])).status,
                          "unavailable")

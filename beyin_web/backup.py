@@ -16,17 +16,19 @@ import time
 import zipfile
 import zlib
 from dataclasses import dataclass
+from contextlib import contextmanager
+from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 from typing import BinaryIO
 from urllib.parse import urlencode
 
 from beyin_web import __version__
-from beyin_web import running
+from beyin_web import running, backup_crypto
 from beyin_web.config import Settings
 from beyin_web.install import data_directory, remember_vault
 from beyin_web.vault.records import classify
-from beyin_web.vault.scan import MarkdownSource
+from beyin_web.vault.scan import MarkdownSource, private_paths
 
 
 MANIFEST = "beyin-web-backup.json"
@@ -53,6 +55,8 @@ class BackupInfo:
     counts: dict[str, int] | None
     beyin_version: str | None
     verified: bool | None
+    private_excluded: bool | None = None
+    encrypted: bool = False
 
 
 def default_backup_dir(vault: Path) -> Path:
@@ -132,6 +136,7 @@ def first_run_info(settings: Settings) -> dict[str, object] | None:
             value = {"count": len(items), "dir": str(target), "newest": {
                 "id": newest.id, "label": newest.vault_name if newest.vault_name is not None else newest.file,
                 "created_at": newest.created_at,
+                "encrypted": newest.encrypted,
             }} if newest else None
             _first_run_cache = (key, value)
         return _first_run_cache[1]
@@ -299,15 +304,8 @@ def extract_backup(zip_path: Path, destination: Path, *, replace_existing: bool 
     return destination
 
 
-def restore_backup(settings: Settings, backup_id: str) -> Path:
-    with _open_lock:
-        target = backup_dir(settings)
-        item = next((item for item in list_backups(target) if item.id == backup_id), None)
-        if item is None:
-            raise LookupError(backup_id)
-        archive = target / item.file
-        if not verify_backup(archive):
-            raise ValueError("unverified")
+def restore_backup(settings: Settings, backup_id: str, password: str | None = None) -> Path:
+    with _open_lock, _plain_archive(settings, backup_id, password) as (_, archive):
         for number in range(1, 21):
             suffix = "yedekten" if number == 1 else f"yedekten {number}"
             destination = settings.vault.with_name(f"{settings.vault.name} ({suffix})")
@@ -329,20 +327,24 @@ def restore_backup(settings: Settings, backup_id: str) -> Path:
         raise FileExistsError("restore_target_exists")
 
 
-def open_backup(settings: Settings, backup_id: str) -> str:
+def open_backup(settings: Settings, backup_id: str, password: str | None = None) -> str:
     with _open_lock:
         target = backup_dir(settings)
         item = next((item for item in list_backups(target) if item.id == backup_id), None)
         if item is None:
             raise LookupError(backup_id)
-        archive = target / item.file
-        if not verify_backup(archive):
-            raise ValueError("unverified")
-        try:
-            destination = extract_backup(archive, extracted_dir(item.id))
-        except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError) as error:
-            raise OSError("backup_failed") from error
+        if not item.encrypted and password is not None:
+            raise ValueError("bad_request")
+        destination = extracted_dir(item.id)
         port = running.find_running(destination, settings.config_dir, read_only=True)
+        if port is None or not item.encrypted:
+            with _plain_archive(settings, backup_id, password) as (_, archive):
+                try:
+                    destination = extract_backup(archive, destination)
+                    if item.encrypted:
+                        (destination / EXTRACTED_MARKER).write_text('{"encrypted": true}', encoding="utf-8")
+                except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError) as error:
+                    raise OSError("backup_failed") from error
         if port is None:
             environment = os.environ.copy()
             environment["PYTHONPATH"] = str(Path(__file__).resolve().parent.parent)
@@ -355,6 +357,8 @@ def open_backup(settings: Settings, backup_id: str) -> str:
             ]
             if not settings.token_enabled:
                 command.append("--no-token")
+            if item.encrypted:
+                command.append("--wipe-on-exit")
             options: dict[str, object] = {}
             if os.name == "nt":
                 options["creationflags"] = subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS
@@ -379,7 +383,10 @@ def open_backup(settings: Settings, backup_id: str) -> str:
 
 def _info(path: Path) -> BackupInfo:
     manifest: dict[str, object] = {}
+    encrypted = path.suffix.lower() == ".bwenc"
     try:
+        if encrypted:
+            raise ValueError
         with zipfile.ZipFile(path) as archive:
             entry = archive.getinfo(MANIFEST)
             if entry.file_size <= MAX_MANIFEST_SIZE:
@@ -400,6 +407,14 @@ def _info(path: Path) -> BackupInfo:
     ):
         counts = {key: raw_counts[key] for key in keys}
     raw_files = manifest.get("files")
+    if encrypted:
+        match = re.fullmatch(r"(.+)-(\d{8}-\d{6})(?:-\d+)?", path.stem)
+        if match:
+            try:
+                created = datetime.strptime(match[2], "%Y%m%d-%H%M%S").astimezone()
+                manifest = {"vault_name": match[1], "created_at": created.isoformat()}
+            except ValueError:
+                pass
     return BackupInfo(
         id=hashlib.sha256(path.name.encode("utf-8")).hexdigest()[:12],
         file=path.name,
@@ -410,6 +425,8 @@ def _info(path: Path) -> BackupInfo:
         counts=counts,
         beyin_version=manifest.get("beyin_version") if isinstance(manifest.get("beyin_version"), str) else None,
         verified=_verified(path),
+        private_excluded=manifest.get("private_excluded") if type(manifest.get("private_excluded")) is bool else None,
+        encrypted=encrypted,
     )
 
 
@@ -425,7 +442,7 @@ def list_backups(target: Path) -> list[BackupInfo]:
     if not target.exists():
         return []
     candidates: list[tuple[float, Path]] = []
-    for path in target.glob("*.zip"):
+    for path in (*target.glob("*.zip"), *target.glob("*.bwenc")):
         try:
             if not path.is_symlink() and path.is_file():
                 candidates.append((path.stat().st_mtime, path))
@@ -441,7 +458,8 @@ def list_backups(target: Path) -> list[BackupInfo]:
     return sorted(items, key=_created_key, reverse=True)
 
 
-def import_backup(target: Path, stream: BinaryIO, length: int, *, now: datetime, vault: Path | None = None) -> BackupInfo:
+def import_backup(target: Path, stream: BinaryIO, length: int, *, now: datetime, vault: Path | None = None,
+                  filename: str | None = None) -> BackupInfo:
     if not _backup_lock.acquire(blocking=False):
         raise RuntimeError("backup_busy")
     temporary: Path | None = None
@@ -470,23 +488,12 @@ def import_backup(target: Path, stream: BinaryIO, length: int, *, now: datetime,
                 output.write(chunk)
                 digest.update(chunk)
                 remaining -= len(chunk)
-        with zipfile.ZipFile(temporary) as archive:
-            check_archive(archive)
-            try:
-                entry = archive.getinfo(MANIFEST)
-                if entry.file_size > MAX_MANIFEST_SIZE:
-                    raise ValueError("not_a_backup")
-                with archive.open(entry) as source:
-                    raw = source.read(MAX_MANIFEST_SIZE + 1)
-                if len(raw) > MAX_MANIFEST_SIZE:
-                    raise ValueError("not_a_backup")
-                manifest = json.loads(raw.decode("utf-8-sig"))
-                if not isinstance(manifest, dict) or manifest.get("schema") != 1:
-                    raise ValueError("not_a_backup")
-            except (KeyError, UnicodeError, ValueError) as error:
-                raise ValueError("not_a_backup") from error
-            if archive.testzip() is not None:
-                raise zipfile.BadZipFile("bad_checksum")
+        encrypted = filename is not None and filename.lower().endswith(".bwenc")
+        if encrypted:
+            backup_crypto.read_header(temporary)
+            manifest = {}
+        else:
+            manifest = _validate_import(temporary)
         for item in items:
             checksum = target / (item.file + ".sha256")
             if not checksum.is_symlink():
@@ -497,7 +504,7 @@ def import_backup(target: Path, stream: BinaryIO, length: int, *, now: datetime,
                             raise RuntimeError("backup_exists")
                 except (OSError, UnicodeError):
                     pass
-        vault_name = manifest.get("vault_name")
+        vault_name = filename[:-6] if encrypted else manifest.get("vault_name")
         safe_name = "".join(char if char.isalnum() or char in " -_." else "_"
                             for char in vault_name) if isinstance(vault_name, str) else ""
         safe_name = safe_name[:80].strip().lstrip(". ") or "backup"
@@ -505,13 +512,14 @@ def import_backup(target: Path, stream: BinaryIO, length: int, *, now: datetime,
             created = datetime.fromisoformat(manifest.get("created_at"))
         except (TypeError, ValueError, OverflowError):
             created = now
-        stem = f"{safe_name}-{created:%Y%m%d-%H%M%S}"
-        path = target / f"{stem}.zip"
+        stem = safe_name if encrypted else f"{safe_name}-{created:%Y%m%d-%H%M%S}"
+        extension = ".bwenc" if encrypted else ".zip"
+        path = target / f"{stem}{extension}"
         index = 2
         while (path.exists() or path.is_symlink()
                or path.with_name(path.name + ".sha256").exists()
                or path.with_name(path.name + ".sha256").is_symlink()):
-            path = target / f"{stem}-{index}.zip"
+            path = target / f"{stem}-{index}{extension}"
             index += 1
         os.replace(temporary, path)
         temporary = None
@@ -534,6 +542,27 @@ def import_backup(target: Path, stream: BinaryIO, length: int, *, now: datetime,
                 installed.with_name(installed.name + ".sha256").unlink(missing_ok=True)
         finally:
             _backup_lock.release()
+
+
+def _validate_import(temporary: Path) -> dict[str, object]:
+    with zipfile.ZipFile(temporary) as archive:
+        check_archive(archive)
+        try:
+            entry = archive.getinfo(MANIFEST)
+            if entry.file_size > MAX_MANIFEST_SIZE:
+                raise ValueError("not_a_backup")
+            with archive.open(entry) as source:
+                raw = source.read(MAX_MANIFEST_SIZE + 1)
+            if len(raw) > MAX_MANIFEST_SIZE:
+                raise ValueError("not_a_backup")
+            manifest = json.loads(raw.decode("utf-8-sig"))
+            if not isinstance(manifest, dict) or manifest.get("schema") != 1:
+                raise ValueError("not_a_backup")
+        except (KeyError, UnicodeError, ValueError) as error:
+            raise ValueError("not_a_backup") from error
+        if archive.testzip() is not None:
+            raise zipfile.BadZipFile("bad_checksum")
+        return manifest
 
 
 def delete_backup(settings: Settings, backup_id: str) -> None:
@@ -572,11 +601,18 @@ def delete_backup(settings: Settings, backup_id: str) -> None:
 
 def create_backup(
     vault: Path, target: Path, *, now: datetime, beyin_version: str | None,
+    exclude_private: bool = False, password: str | None = None,
 ) -> BackupInfo:
+    if password is not None:
+        backup_crypto.check_password(password)
+        if not backup_crypto.available():
+            raise RuntimeError("encryption_unavailable")
     if not _backup_lock.acquire(blocking=False):
         raise RuntimeError("backup_busy")
     temporary: Path | None = None
     checksum_temporary: Path | None = None
+    plain_temporary: Path | None = None
+    installed: Path | None = None
     try:
         vault = vault.resolve()
         target = target.resolve()
@@ -588,13 +624,18 @@ def create_backup(
             raise RuntimeError("backup_limit")
         _make_backup_dir(target)
         stem = f"{vault.name}-{now:%Y%m%d-%H%M%S}"
-        path = target / f"{stem}.zip"
+        extension = ".bwenc" if password is not None else ".zip"
+        path = target / f"{stem}{extension}"
         index = 2
-        while path.exists() or path.is_symlink() or path.with_name(path.name + ".sha256").exists():
-            path = target / f"{stem}-{index}.zip"
+        while (path.exists() or path.is_symlink() or path.with_name(path.name + ".sha256").exists()
+               or path.with_name(path.name + ".sha256").is_symlink()):
+            path = target / f"{stem}-{index}{extension}"
             index += 1
         counts = _counts(vault)
-        descriptor, name = tempfile.mkstemp(dir=target, suffix=".tmp")
+        hidden = private_paths(vault) if exclude_private else set()
+        private_skipped = 0
+        staging_dir = _temporary_dir() if password is not None else target
+        descriptor, name = tempfile.mkstemp(dir=staging_dir, suffix=".tmp")
         temporary = Path(name)
         files = skipped = 0
 
@@ -619,8 +660,11 @@ def create_backup(
                         if source.is_symlink() or relative == MANIFEST:
                             skipped += 1
                             continue
+                        if relative in hidden:
+                            private_skipped += 1
+                            continue
                         # Stage the read before adding an entry, so a failed read leaves no partial file.
-                        with tempfile.SpooledTemporaryFile(max_size=MAX_MANIFEST_SIZE, dir=target) as staged:
+                        with tempfile.SpooledTemporaryFile(max_size=MAX_MANIFEST_SIZE, dir=staging_dir) as staged:
                             try:
                                 with source.open("rb") as stream:
                                     shutil.copyfileobj(stream, staged)
@@ -635,9 +679,18 @@ def create_backup(
                     "schema": 1, "created_at": now.isoformat(), "vault_name": vault.name,
                     "beyin_web_version": __version__, "beyin_version": beyin_version,
                     "files": files, "skipped": skipped, "counts": counts,
+                    "private_excluded": exclude_private,
+                    **({"private_skipped": private_skipped} if exclude_private else {}),
                 }, ensure_ascii=False).encode("utf-8"))
+        if password is not None:
+            plain_temporary = temporary
+            descriptor, name = tempfile.mkstemp(dir=target, suffix=".tmp")
+            temporary = Path(name)
+            with os.fdopen(descriptor, "wb") as output:
+                backup_crypto.encrypt_file(plain_temporary, output, password)
         os.replace(temporary, path)
         temporary = None
+        installed = path
         digest = _digest(path)
         descriptor, name = tempfile.mkstemp(dir=target, suffix=".tmp")
         checksum_temporary = Path(name)
@@ -645,16 +698,91 @@ def create_backup(
             stream.write(f"{digest}  {path.name}\n")
         os.replace(checksum_temporary, path.with_name(path.name + ".sha256"))
         checksum_temporary = None
-        return BackupInfo(
-            id=hashlib.sha256(path.name.encode("utf-8")).hexdigest()[:12],
-            file=path.name, vault_name=vault.name, created_at=now.isoformat(),
-            size=path.stat().st_size, files=files, counts=counts,
-            beyin_version=beyin_version, verified=True,
-        )
+        item = _info(path)
+        installed = None
+        return item
     finally:
         try:
-            for pending in (temporary, checksum_temporary):
+            for pending in (temporary, checksum_temporary, plain_temporary, installed):
                 if pending is not None:
                     pending.unlink(missing_ok=True)
+            if installed is not None:
+                installed.with_name(installed.name + ".sha256").unlink(missing_ok=True)
         finally:
             _backup_lock.release()
+
+
+def _temporary_dir() -> Path:
+    directory = data_directory() / "tmp"
+    if directory.is_symlink():
+        raise ValueError("unsafe_destination")
+    _make_backup_dir(directory)
+    if os.name != "nt":
+        os.chmod(directory, 0o700)
+    return directory
+
+
+@contextmanager
+def _plain_archive(settings: Settings, backup_id: str, password: str | None) -> Iterator[tuple[BackupInfo, Path]]:
+    target = backup_dir(settings)
+    item = next((item for item in list_backups(target) if item.id == backup_id), None)
+    if item is None:
+        raise LookupError(backup_id)
+    if item.encrypted:
+        if password is None:
+            raise ValueError("password_required")
+        if not backup_crypto.available():
+            raise RuntimeError("encryption_unavailable")
+    elif password is not None:
+        raise ValueError("bad_request")
+    archive = target / item.file
+    if not verify_backup(archive):
+        raise ValueError("unverified")
+    temporary = None
+    try:
+        if item.encrypted:
+            descriptor, name = tempfile.mkstemp(dir=_temporary_dir(), suffix=".zip")
+            temporary = Path(name)
+            with os.fdopen(descriptor, "wb") as output:
+                backup_crypto.decrypt_file(archive, output, password)
+            archive = temporary
+        yield item, archive
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def wipe_encrypted_copy(vault: Path) -> None:
+    root = data_directory() / "backups"
+    if root.is_symlink() or vault.is_symlink():
+        return
+    try:
+        resolved = vault.resolve()
+        if resolved == root.resolve() or not resolved.is_relative_to(root.resolve()):
+            return
+        # Refuse symlinks in any ancestor below the managed backup root.
+        if any(parent.is_symlink() for parent in (vault, *vault.parents)
+               if parent != root and parent.is_relative_to(root)):
+            return
+        marker = vault / EXTRACTED_MARKER
+        if marker.is_symlink() or marker.stat().st_size > 4096:
+            return
+        value = json.loads(marker.read_text(encoding="utf-8"))
+        if isinstance(value, dict) and value.get("encrypted") is True:
+            shutil.rmtree(vault)
+    except (OSError, ValueError, UnicodeError):
+        return
+
+
+def sweep_encrypted_copies(config_dir: Path) -> None:
+    try:
+        root = data_directory() / "backups"
+    except (OSError, RuntimeError):
+        # A missing platform data directory must not prevent the main server from starting.
+        return
+    if root.is_symlink() or not root.is_dir():
+        return
+    for path in root.iterdir():
+        if path.is_dir() and not path.is_symlink():
+            if running.find_running(path, config_dir, read_only=True) is None:
+                wipe_encrypted_copy(path)

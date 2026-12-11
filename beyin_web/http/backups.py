@@ -10,6 +10,9 @@ import zlib
 from dataclasses import asdict
 from datetime import datetime
 from typing import TYPE_CHECKING
+from urllib.parse import unquote
+
+from beyin_web import backup_crypto
 
 from beyin_web.backup import (
     MAX_BACKUPS, backup_dir, clear_first_run, create_backup, delete_backup, import_backup,
@@ -26,7 +29,7 @@ def register_backups(server: BeyinHTTPServer) -> None:
         items = list_backups(target)
         return {"dir": str(target), "items": [asdict(item) for item in items],
                 "last": items[0].created_at if items else None, "limit": MAX_BACKUPS,
-                "sync": sync_service(target)}
+                "sync": sync_service(target), "encryption": backup_crypto.available()}
 
     def download(handler: RequestHandler, match: re.Match[str], body: dict[str, object]) -> None:
         if server.settings.backup_view is not None:
@@ -65,20 +68,26 @@ def register_backups(server: BeyinHTTPServer) -> None:
         handler.send_json({"url": f"/download/{ticket}"})
 
     def create(handler: RequestHandler, match: re.Match[str], body: dict[str, object]) -> None:
-        if body:
+        if (body.keys() - {"exclude_private", "password"}
+                or ("exclude_private" in body and type(body["exclude_private"]) is not bool)
+                or ("password" in body and not isinstance(body["password"], str))):
             handler._refuse(400, "bad_request")
             return
         try:
             item = create_backup(
                 server.settings.vault, backup_dir(server.settings),
                 now=datetime.now().astimezone(), beyin_version=server.runtime.stamped_version(),
+                **body,
             )
         except RuntimeError as error:
-            if str(error) not in {"backup_busy", "backup_limit"}:
-                raise
-            handler._refuse(409, str(error))
+            code = str(error)
+            known = code in {"backup_busy", "backup_limit", "encryption_unavailable"}
+            handler._refuse(409 if known else 500, code if known else "backup_failed")
             return
         except ValueError as error:
+            if str(error) == "password_weak":
+                handler._refuse(400, "password_weak")
+                return
             if str(error) != "backup_dir_inside_vault":
                 raise
             handler.send_json({"error": {
@@ -93,7 +102,8 @@ def register_backups(server: BeyinHTTPServer) -> None:
     def upload(handler: RequestHandler, match: re.Match[str], length: int) -> None:
         try:
             item = import_backup(backup_dir(server.settings), handler.rfile, length,
-                                 now=datetime.now().astimezone(), vault=server.settings.vault)
+                                 now=datetime.now().astimezone(), vault=server.settings.vault,
+                                 filename=unquote(handler.headers["X-Beyin-Web-File"], encoding="utf-8", errors="strict"))
         except RuntimeError as error:
             code = str(error)
             handler._refuse(409 if code in {"backup_busy", "backup_limit", "backup_exists"} else 422,
@@ -150,14 +160,14 @@ def register_backups(server: BeyinHTTPServer) -> None:
         run_backup(handler, match, body, restore=True)
 
     def run_backup(handler: RequestHandler, match: re.Match[str], body: dict[str, object], *, restore: bool) -> None:
-        if body:
+        if body.keys() - {"password"} or ("password" in body and not isinstance(body["password"], str)):
             handler._refuse(400, "bad_request")
             return
         try:
             if restore:
-                destination = restore_backup(server.settings, match.group("id"))
+                destination = restore_backup(server.settings, match.group("id"), **body)
             else:
-                address = open_backup(server.settings, match.group("id"))
+                address = open_backup(server.settings, match.group("id"), **body)
                 clear_first_run(server.settings)
         except LookupError:
             handler._refuse(404, "not_found")
@@ -167,8 +177,16 @@ def register_backups(server: BeyinHTTPServer) -> None:
                 handler._refuse(409, "backup_unverified")
             elif str(error) in {"unsafe_entry", "too_large"}:
                 handler._refuse(422, "backup_unsafe")
+            elif str(error) in {"password_required", "bad_request"}:
+                handler._refuse(400, str(error))
+            elif str(error) in {"backup_password", "backup_invalid"}:
+                handler._refuse(422, str(error))
             else:
                 raise
+            return
+        except RuntimeError as error:
+            code = "encryption_unavailable" if str(error) == "encryption_unavailable" else "backup_failed"
+            handler._refuse(409 if code == "encryption_unavailable" else 500, code)
             return
         except TimeoutError:
             handler._refuse(504, "timeout")

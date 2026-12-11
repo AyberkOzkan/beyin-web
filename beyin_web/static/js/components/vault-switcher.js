@@ -6,6 +6,61 @@ import { t, formatDate, formatTime } from "../i18n.js";
 import { statusDot } from "./index.js";
 import { switcherRows, lastBackupAge } from "./vault-switcher-model.js";
 
+export function requestBackupPassword(operation, { restore = false, parent = document.body } = {}) {
+  return new Promise((resolve, reject) => {
+    const opener = document.activeElement;
+    let busy = false;
+    let completed = false;
+    const field = el("input", { id: "backup-open-password", type: "password", autocomplete: "current-password" });
+    const error = el("small", { role: "alert", class: "first-run-error", hidden: true });
+    const cancel = el("button", { type: "button", class: "button backup-password-cancel", onclick: () => dialog.close() }, t("backup.create.cancel"));
+    const confirm = el("button", { type: "button", class: "button backup-password-confirm", onclick: submit },
+      t(restore ? "backup.password.restore" : "backup.password.open"));
+    const dialog = el("dialog", { id: "backup-password-dialog", class: "backup-password-dialog",
+      "aria-labelledby": "backup-password-title" },
+    el("h2", { id: "backup-password-title" }, t("backup.password.title")),
+    el("label", { for: field.id }, t("backup.create.password")), field, error,
+    el("div", { class: "first-run-actions" }, cancel, confirm));
+    async function submit() {
+      if (busy) return;
+      busy = cancel.disabled = confirm.disabled = true;
+      error.hidden = true;
+      try {
+        const value = await operation(field.value);
+        completed = true;
+        field.value = "";
+        dialog.close();
+        resolve(value);
+      } catch (failure) {
+        const code = ["backup_password", "password_required", "encryption_unavailable", "backup_unverified",
+          "backup_unsafe", "timeout", "not_found", "restore_target_exists"].includes(failure.code)
+          ? failure.code : "backup_failed";
+        error.textContent = t(`backup.error.${code}`);
+        error.hidden = false;
+        field.focus();
+        field.select();
+      } finally {
+        busy = cancel.disabled = confirm.disabled = false;
+      }
+    }
+    field.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); void submit(); } });
+    dialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
+    dialog.addEventListener("close", () => {
+      field.value = "";
+      dialog.remove();
+      if (opener?.isConnected) {
+        const popover = opener.closest("[popover]");
+        if (popover && !popover.matches(":popover-open")) popover.showPopover();
+        opener.focus();
+      }
+      if (!completed) reject(new ApiError("cancelled", "cancelled"));
+    });
+    parent.append(dialog);
+    dialog.showModal();
+    field.focus();
+  });
+}
+
 export function vaultSwitcher({ onError = () => {} } = {}) {
   let pulse;
   let listing = null;
@@ -31,12 +86,12 @@ export function vaultSwitcher({ onError = () => {} } = {}) {
   const result = el("small", { class: "vault-backup-result", role: "status", hidden: true });
   const age = el("small", { class: "vault-backup-age muted" });
   const backupText = el("span", {}, t("backup.now"));
-  const backupButton = el("button", { type: "button", class: "vault-backup-button", onclick: create },
+  const backupButton = el("button", { type: "button", class: "vault-backup-button", onclick: askCreate },
     icon("shield-check"), backupText);
   const uploadText = el("span", {}, t("backup.upload"));
   const uploadButton = el("button", { type: "button", class: "vault-upload-button", onclick: () => fileInput.click() },
     icon("upload"), uploadText);
-  const fileInput = el("input", { type: "file", accept: ".zip,application/zip", hidden: true, onchange: upload });
+  const fileInput = el("input", { type: "file", accept: ".zip,.bwenc,application/zip,application/octet-stream", hidden: true, onchange: upload });
   const limit = el("small", { class: "vault-backup-limit", hidden: true }, t("backup.limit"));
   const toolbar = el("div", { class: "vault-backup-toolbar" }, backupButton, uploadButton, age);
   const syncText = el("span", {});
@@ -78,6 +133,35 @@ export function vaultSwitcher({ onError = () => {} } = {}) {
     el("h2", { id: "backup-download-title" }, t("backup.download.title")), downloadBody, downloadError,
     el("div", { class: "first-run-actions" }, cancelDownload, confirmDownload));
   root.append(downloadDialog);
+  const excludePrivate = el("input", { id: "backup-exclude-private", type: "checkbox" });
+  const encrypt = el("input", { id: "backup-encrypt", type: "checkbox", onchange: () => { passwordFields.hidden = !encrypt.checked; } });
+  const password = el("input", { id: "backup-password", type: "password", autocomplete: "new-password" });
+  const passwordRepeat = el("input", { id: "backup-password-repeat", type: "password", autocomplete: "new-password" });
+  const passwordFields = el("div", { class: "stack", hidden: true },
+    el("label", { for: password.id }, t("backup.create.password")), password,
+    el("label", { for: passwordRepeat.id }, t("backup.create.passwordRepeat")), passwordRepeat,
+    el("p", { class: "backup-create-warning" }, t("backup.create.passwordWarning")));
+  const encryptionOption = el("div", {},
+    el("label", { for: encrypt.id }, encrypt, icon("key-round"), t("backup.create.encrypt")), passwordFields);
+  const noEncryption = el("small", { class: "backup-create-no-encryption" }, t("backup.create.encryptionUnavailable"));
+  const createError = el("small", { role: "alert", class: "first-run-error", hidden: true });
+  const cancelCreate = el("button", { type: "button", class: "button backup-create-cancel", onclick: () => createDialog.close() }, t("backup.create.cancel"));
+  const confirmCreate = el("button", { type: "button", class: "button backup-create-confirm", onclick: create }, t("backup.create.confirm"));
+  const createDialog = el("dialog", { id: "backup-create-dialog", class: "backup-create-dialog",
+    "aria-labelledby": "backup-create-title" },
+    el("h2", { id: "backup-create-title" }, t("backup.create.title")),
+    el("label", { for: excludePrivate.id }, excludePrivate, t("backup.create.excludePrivate")),
+    el("small", {}, t("backup.create.excludePrivateHint")), encryptionOption, noEncryption, createError,
+    el("div", { class: "first-run-actions" }, cancelCreate, confirmCreate));
+  root.append(createDialog);
+  createDialog.addEventListener("cancel", event => { if (running) event.preventDefault(); });
+  createDialog.addEventListener("close", () => {
+    password.value = passwordRepeat.value = "";
+    encrypt.checked = false;
+    passwordFields.hidden = true;
+    if (!popup.matches(":popover-open")) popup.showPopover();
+    trigger.focus();
+  });
   downloadDialog.addEventListener("cancel", event => { if (downloading) event.preventDefault(); });
   downloadDialog.addEventListener("close", () => {
     if (downloadEntry?.downloadButton?.isConnected) {
@@ -119,7 +203,7 @@ export function vaultSwitcher({ onError = () => {} } = {}) {
   function errorText(error) {
     if (error.code === "backup_limit") return t("backup.limit");
     const code = ["backup_busy", "backup_exists", "backup_invalid", "backup_too_large", "backup_unsafe",
-      "backup_in_use", "backup_minimum", "not_found", "read_only"].includes(error.code) ? error.code : "backup_failed";
+      "backup_in_use", "backup_minimum", "not_found", "read_only", "password_weak", "password_required", "backup_password", "encryption_unavailable"].includes(error.code) ? error.code : "backup_failed";
     return t(`backup.error.${code}`);
   }
 
@@ -145,8 +229,14 @@ export function vaultSwitcher({ onError = () => {} } = {}) {
         entries.set(key, entry);
       }
       entry.row = row;
+      entry.item = listing?.items.find(item => item.id === row.id);
+      const encrypted = Boolean(entry.item?.encrypted);
+      const glyph = entry.button.querySelector("svg");
+      if (glyph) glyph.replaceWith(icon(encrypted ? "lock" : row.kind === "home" ? "house" : "layers"));
+      entry.root.title = entry.item?.private_excluded ? t("backup.privateExcluded") : "";
       text(entry.label, row.kind === "home" ? t("backup.switch.here")
         : `${row.label} · ${formatDate(row.date, { day: "numeric", month: "short" })}`);
+      entry.button.setAttribute("aria-label", `${entry.label.textContent}${encrypted ? ` · ${t("backup.encrypted")}` : ""}`);
       if (row.current) entry.button.setAttribute("aria-current", "true");
       else entry.button.removeAttribute("aria-current");
       entry.button.disabled = row.current || entry.busy;
@@ -185,7 +275,7 @@ export function vaultSwitcher({ onError = () => {} } = {}) {
     if (pulse?.backup_view || entry.row.current) return;
     downloadEntry = entry;
     downloadError.hidden = true;
-    text(downloadBody, t("backup.download.body", { label: entry.label.textContent }));
+    text(downloadBody, t(entry.item?.encrypted ? "backup.download.bodyEncrypted" : "backup.download.body", { label: entry.label.textContent }));
     downloadDialog.showModal();
     cancelDownload.focus();
   }
@@ -250,7 +340,7 @@ export function vaultSwitcher({ onError = () => {} } = {}) {
       const xhr = new XMLHttpRequest();
       xhr.open("POST", "/api/v1/backups/upload");
       for (const [name, value] of Object.entries(requestHeaders({
-        "Content-Type": "application/zip", "X-Beyin-Web": "1", "X-Beyin-Web-File": encodeURIComponent(file.name),
+        "Content-Type": /\.bwenc$/i.test(file.name) ? "application/octet-stream" : "application/zip", "X-Beyin-Web": "1", "X-Beyin-Web-File": encodeURIComponent(file.name),
       }))) xhr.setRequestHeader(name, value);
       xhr.upload.onprogress = event => {
         if (event.lengthComputable) text(uploadText, t("backup.uploading", { percent: Math.round(event.loaded / event.total * 100) }));
@@ -270,7 +360,7 @@ export function vaultSwitcher({ onError = () => {} } = {}) {
     if (!file || running || pulse?.backup_view || pulse?.read_only) return;
     result.hidden = true;
     try {
-      if (!/\.zip$/i.test(file.name)) throw new ApiError("backup_invalid", "backup_invalid");
+      if (!/\.(zip|bwenc)$/i.test(file.name)) throw new ApiError("backup_invalid", "backup_invalid");
       if (file.size > 2 * 1024 * 1024 * 1024) throw new ApiError("backup_too_large", "backup_too_large");
       running = true;
       updateControls();
@@ -312,11 +402,20 @@ export function vaultSwitcher({ onError = () => {} } = {}) {
     entry.button.disabled = true;
     entry.button.setAttribute("aria-busy", "true");
     entry.error.hidden = true;
+    let cancelled = false;
     try {
-      const { url } = await post(`/api/v1/backups/${encodeURIComponent(entry.row.id)}/open`);
+      const endpoint = `/api/v1/backups/${encodeURIComponent(entry.row.id)}/open`;
+      let response;
+      try { response = await post(endpoint); }
+      catch (error) {
+        if (error.code !== "password_required") throw error;
+        response = await requestBackupPassword(value => post(endpoint, { password: value }), { parent: root });
+      }
+      const { url } = response;
       location.href = url;
     } catch (error) {
-      const code = ["backup_unverified", "backup_unsafe", "timeout", "backup_failed", "not_found"].includes(error.code)
+      if (error.code === "cancelled") { cancelled = true; return; }
+      const code = ["encryption_unavailable", "backup_password", "password_required", "backup_unverified", "backup_unsafe", "timeout", "backup_failed", "not_found"].includes(error.code)
         ? error.code : "backup_failed";
       text(entry.error, t(`backup.error.${code}`));
       entry.error.hidden = false;
@@ -325,31 +424,69 @@ export function vaultSwitcher({ onError = () => {} } = {}) {
       entry.busy = false;
       entry.button.disabled = entry.row.current;
       entry.button.removeAttribute("aria-busy");
+      // The row was disabled while the password dialog was open, so the dialog could not hand focus back to it.
+      if (cancelled && entry.button.isConnected) {
+        if (!popup.matches(":popover-open")) popup.showPopover();
+        entry.button.focus();
+      }
     }
+  }
+
+  function askCreate() {
+    if (running || pulse?.backup_view) return;
+    if (listing?.encryption) {
+      noEncryption.remove();
+      createDialog.insertBefore(encryptionOption, createError);
+    } else {
+      encryptionOption.remove();
+      createDialog.insertBefore(noEncryption, createError);
+    }
+    createError.hidden = true;
+    excludePrivate.checked = encrypt.checked = false;
+    password.value = passwordRepeat.value = "";
+    passwordFields.hidden = true;
+    createDialog.showModal();
+    excludePrivate.focus();
   }
 
   async function create() {
     if (running || pulse?.backup_view) return;
-    running = true;
+    createError.hidden = true;
+    const locked = Boolean(listing?.encryption && encrypt.checked);
+    if (locked) {
+      const length = [...password.value.normalize("NFC")].length;
+      const key = length < 10 || length > 1024 ? "backup.create.passwordShort"
+        : password.value !== passwordRepeat.value ? "backup.create.passwordMismatch" : null;
+      if (key) {
+        text(createError, t(key));
+        createError.hidden = false;
+        password.focus();
+        return;
+      }
+    }
+    running = cancelCreate.disabled = confirmCreate.disabled = true;
     updateControls();
-    backupButton.setAttribute("aria-busy", "true");
-    text(backupText, t("backup.running"));
+    text(confirmCreate, t("backup.running"));
     result.hidden = true;
     try {
-      await post("/api/v1/backups");
+      const body = {};
+      if (excludePrivate.checked) body.exclude_private = true;
+      if (locked) body.password = password.value;
+      await post("/api/v1/backups", body);
+      password.value = passwordRepeat.value = "";
+      createDialog.close();
       await refresh();
       result.setAttribute("role", "status");
       text(result, t("backup.done"));
+      result.hidden = false;
     } catch (error) {
-      result.setAttribute("role", "alert");
-      text(result, errorText(error));
+      text(createError, errorText(error));
+      createError.hidden = false;
       onError(error);
     } finally {
-      running = false;
+      running = cancelCreate.disabled = confirmCreate.disabled = false;
       updateControls();
-      backupButton.removeAttribute("aria-busy");
-      text(backupText, t("backup.now"));
-      result.hidden = false;
+      text(confirmCreate, t("backup.create.confirm"));
     }
   }
 

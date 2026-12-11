@@ -106,12 +106,16 @@ def parse_node(output: str) -> Counts:
 
 
 def summarise_counts(name: str, counts: Counts, *, include_e2e: bool = False,
-                     release: bool = False, seconds: float = 0) -> Step:
+                     release: bool = False, strict: bool = False, seconds: float = 0) -> Step:
     """Classify expected platform/release skips separately from missing checks."""
-    other, intentional = 0, 0
+    other, intentional, optional = 0, 0, 0
     missing: list[tuple[str, str]] = []
     for module, reason in counts.skips:
-        if name == "e2e":
+        # Password-locked backups need the optional cryptography library. A machine without it skips
+        # those tests and still passes; CI (--strict) installs it, so there a skip is a missing check.
+        if reason.startswith("optional cryptography") and not strict:
+            optional += 1
+        elif name == "e2e":
             if not include_e2e and reason == "BEYIN_WEB_E2E=0":
                 intentional += 1
             else:
@@ -129,6 +133,8 @@ def summarise_counts(name: str, counts: Counts, *, include_e2e: bool = False,
         detail += f", {other} skipped (other platform)"
     if intentional:
         detail += f", {intentional} skipped (not requested)"
+    if optional:
+        detail += f", {optional} skipped (optional cryptography not installed)"
     if missing:
         reasons: dict[str, dict[str, int]] = {}
         for module, reason in missing:
@@ -299,8 +305,8 @@ def run_python(args: argparse.Namespace, env: dict[str, str], *, e2e_only: bool 
     if code and not any(c.failed for c in parsed.values()):
         parsed[selected[0]].failed = 1
         parsed[selected[0]].errors.append(output)
-    steps = [summarise_counts(name, parsed[name], include_e2e=browsers,
-                             release=install_only, seconds=seconds if i == 0 else None)
+    steps = [summarise_counts(name, parsed[name], include_e2e=browsers, release=install_only,
+                             strict=args.strict, seconds=seconds if i == 0 else None)
              for i, name in enumerate(selected)]
     if install_only:
         steps[0].name = "install"

@@ -359,7 +359,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 fallback = "".join(char if 32 <= ord(char) < 127 and char not in '\\"' else "_" for char in name)
                 started = True
                 self.send_response(200)
-                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Type", "application/octet-stream" if path.suffix.lower() == ".bwenc" else "application/zip")
                 self.send_header("Content-Length", str(size))
                 self.send_header("Content-Disposition", f'attachment; filename="{fallback}"; filename*=UTF-8\'\'{quote(name, safe="")}')
                 self.end_headers()
@@ -451,20 +451,20 @@ class RequestHandler(BaseHTTPRequestHandler):
         if settings.read_only or settings.backup_view is not None:
             self._refuse(403, "read_only")
             return
-        if not valid_write({name: self.headers.get_all(name, [])
-                            for name in ("Origin", "Content-Type", "X-Beyin-Web")}, port,
-                           content_type="application/zip"):
-            self._refuse(403, "forbidden_origin")
-            return
         names = self.headers.get_all("X-Beyin-Web-File", [])
         try:
             if len(names) != 1 or re.search(r"%(?![0-9A-Fa-f]{2})", names[0]):
                 raise ValueError("bad_request")
             name = unquote(names[0], encoding="utf-8", errors="strict")
-            if len(name) > 255 or not name.lower().endswith(".zip") or any(ord(char) < 32 for char in name):
+            if len(name) > 255 or not name.lower().endswith((".zip", ".bwenc")) or any(ord(char) < 32 for char in name):
                 raise ValueError("bad_request")
         except (ValueError, UnicodeError):
             self._refuse(400, "bad_request")
+            return
+        if not valid_write({key: self.headers.get_all(key, [])
+                            for key in ("Origin", "Content-Type", "X-Beyin-Web")}, port,
+                           content_type="application/octet-stream" if name.lower().endswith(".bwenc") else "application/zip"):
+            self._refuse(403, "forbidden_origin")
             return
         previous_timeout = self.connection.gettimeout()
         try:
