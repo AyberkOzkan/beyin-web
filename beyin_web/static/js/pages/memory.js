@@ -6,9 +6,11 @@ import { t, formatDate, formatTime } from "../i18n.js";
 import { mountMarkdown } from "../markdown.js";
 import { headingArt, card, tabs, filterBox, emptyState, errorState, skeleton } from "../components/index.js";
 import { withoutLeadingTitle } from "./knowledge-model.js";
+import { memoryFile } from "../components/health-drawer.js";
+import { compactDialog } from "../components/compact-dialog.js";
 import { sections, sectionFromHash, scopeList, filterRules, filterDecisions, sectionHasContent, sectionCount } from "./memory-model.js";
 
-const names = ["identity", "rules", "last_session", "threads", "decisions"];
+const names = ["identity", "rules", "last_session", "threads", "decisions", "limit"];
 let active = null;
 // The search text is not in the address: choosing a scope redraws the page and must not clear it.
 let ruleQuery = "";
@@ -173,19 +175,22 @@ async function load(state) {
   state.root.setAttribute("aria-busy", "true");
   state.bodies.forEach(body => body.replaceChildren(skeleton(3)));
   try {
-    const data = await get("/api/v1/memory");
+    // The limits tab is an extra: when health or pulse fails, the memory itself still shows.
+    const [data, health, pulse] = await Promise.all([
+      get("/api/v1/memory"), get("/api/v1/health").catch(() => null), get("/api/v1/pulse").catch(() => null),
+    ]);
     if (active !== state) return;
-    if (!names.some(name => sectionHasContent(data[name], name))) {
+    // Without any memory there is nothing to compact either, so one empty state stays enough.
+    if (!names.some(name => name !== "limit" && sectionHasContent(data[name], name))) {
       state.navigation.hidden = true;
       state.layout.replaceChildren(emptyState(t("memory.emptyTitle"), t("memory.emptyMessage")));
     } else {
       names.forEach((name, index) => {
-        state.bodies.get(sections[index]).replaceChildren(...content(name, data[name], state));
-        const count = sectionCount(data[name], name);
-        if (count !== null) {
-          state.navigation.querySelector(`[data-tab="${sections[index]}"]`).textContent =
-            t("memory.tabCount", { title: t(`memory.${name}.title`), count });
-        }
+        const body = name === "limit" ? limits(health, pulse, state) : content(name, data[name], state);
+        state.bodies.get(sections[index]).replaceChildren(...body);
+        const count = sectionCount(name === "limit" ? pulse : data[name], name);
+        state.navigation.querySelector(`[data-tab="${sections[index]}"]`).textContent = count === null
+          ? t(`memory.${name}.title`) : t("memory.tabCount", { title: t(`memory.${name}.title`), count });
       });
     }
     state.root.setAttribute("aria-busy", "false");
@@ -194,6 +199,25 @@ async function load(state) {
     state.bodies.forEach(body => body.replaceChildren(errorState(t("memory.error"), () => void load(state))));
     state.root.setAttribute("aria-busy", "false");
   }
+}
+
+function limits(health, pulse, state) {
+  const files = health?.health_summary?.memory_files || {};
+  const rows = ["Last-Session.md", "Threads.md"].map(name => {
+    const row = memoryFile(name, files[name] || {});
+    if (!row.querySelector(".badge")) row.append(el("span", { class: "badge" },
+      t(!files[name] ? "health.unknown" : Number.isFinite(files[name].limit) && files[name].limit > 0
+        ? "memory.limit.within" : "memory.limit.off")));
+    return row;
+  });
+  const available = pulse?.beyin?.available && !pulse.read_only && !pulse.backup_view;
+  return [el("p", {}, t("memory.limit.explain")), el("div", { class: "stack health-files" }, rows),
+    available ? el("button", { type: "button", class: "button memory-compact-preview", onclick: () => {
+      state.dialog?.destroy();
+      state.dialog = compactDialog();
+      document.body.append(state.dialog.root);
+      state.dialog.open();
+    } }, t("memory.limit.preview")) : el("small", {}, t("memory.limit.unavailable"))];
 }
 
 export function render(root, params = {}) {
@@ -227,5 +251,6 @@ export function render(root, params = {}) {
 }
 
 export function destroy() {
+  active?.dialog?.destroy();
   active = null;
 }

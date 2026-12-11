@@ -9,6 +9,13 @@ import { scopeList, filterRules, filterDecisions, indicatorState, memorySize, wa
 const golden = name => JSON.parse(readFileSync(new URL(`../fixtures/golden/${name}.json`, import.meta.url), "utf8"));
 const memory = golden("memory");
 
+test("limits have a permanent tab and count over-limit files from pulse", () => {
+  assert.equal(sectionFromHash("#/hafiza?bolum=sinir"), "sinir");
+  assert.equal(sectionCount({ memory_over_limit: ["Last-Session.md", "Threads.md"] }, "limit"), 2);
+  assert.equal(sectionCount({ memory_over_limit: [] }, "limit"), null);
+  assert.equal(sectionCount(undefined, "limit"), null);
+});
+
 test("decisions have their own tab, item count and content state", () => {
   assert.equal(sectionFromHash("#/hafiza?bolum=kararlar"), "kararlar");
   assert.equal(sectionCount({ items: [{}, {}] }, "decisions"), 2);

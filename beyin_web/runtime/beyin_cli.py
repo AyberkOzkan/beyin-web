@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from threading import RLock
 
-ALLOWED_COMMANDS: frozenset[str] = frozenset({"doctor", "context"})
+ALLOWED_COMMANDS: frozenset[str] = frozenset({"doctor", "context", "companion-compact"})
 DOCTOR_CACHE_SECONDS: float = 30.0
 
 
@@ -92,11 +92,23 @@ class BeyinRuntime:
         arguments.extend(["--", query])
         return self._run("context", arguments)
 
+    def compact_preview(self) -> dict[str, object]:
+        with self._lock:
+            return self._run("companion-compact", ("--dry-run",))
+
+    def compact_apply(self) -> dict[str, object]:
+        with self._lock:
+            result = self._run("companion-compact")
+            self.forget_doctor()
+            return result
+
     def _run(
         self, command: str, arguments: Sequence[str] = ()
     ) -> dict[str, object]:
         if command not in ALLOWED_COMMANDS:
             raise ValueError(f"Unsupported command: {command}")
+        if command == "companion-compact" and tuple(arguments) not in ((), ("--dry-run",)):
+            raise ValueError("Companion compaction only accepts --dry-run or no arguments")
         # Keep both safety arguments mandatory even for internal calls.
         if command == "context" and (
             len(arguments) < 3 or arguments[0] != "--no-sync" or arguments[-2] != "--"
@@ -114,7 +126,7 @@ class BeyinRuntime:
                     cwd=self.vault,
                     capture_output=True,
                     encoding="utf-8",
-                    timeout=self.timeout,
+                    timeout=self.timeout * (2 if command == "companion-compact" and not arguments else 1),
                     env=environment,
                     check=False,
                 )

@@ -36,17 +36,19 @@ function summary(data) {
           row.description && el("small", { class: "muted" }, row.description)))))));
 }
 
+export function memoryFile(name, file = {}) {
+  const size = memorySize(file);
+  return el("div", { class: `health-file${size.overLimit ? " health-over-limit" : ""}` },
+    el("strong", {}, name),
+    el("p", {}, t(size.limit === null ? "health.size" : "health.sizeLimit", { chars: size.chars, limit: size.limit })),
+    size.limit !== null && progressBar(Math.round(size.ratio * 100), 100, t("health.fileProgress", { name })),
+    size.overLimit && el("strong", { class: "badge tone-error" }, t("health.overLimit")));
+}
+
 function files(data) {
   const items = Object.entries(data.health_summary?.memory_files || {});
   if (!items.length) return emptyState(t("health.files"), t("health.filesEmpty"));
-  return el("div", { class: "stack health-files" }, items.map(([name, file]) => {
-    const size = memorySize(file);
-    return el("div", { class: `health-file${size.overLimit ? " health-over-limit" : ""}` },
-      el("strong", {}, name),
-      el("p", {}, t(size.limit === null ? "health.size" : "health.sizeLimit", { chars: size.chars, limit: size.limit })),
-      size.limit !== null && progressBar(Math.round(size.ratio * 100), 100, t("health.fileProgress", { name })),
-      size.overLimit && el("strong", { class: "badge tone-error" }, t("health.overLimit")));
-  }));
+  return el("div", { class: "stack health-files" }, items.map(([name, file]) => memoryFile(name, file)));
 }
 
 function interfaceHealth(data) {

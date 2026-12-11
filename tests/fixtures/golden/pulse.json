@@ -2,6 +2,7 @@
   "generation": 1,
   "scanned_at": "2026-01-12T16:00:00+03:00",
   "records": 32,
+  "memory_over_limit": [],
   "vault_name": "vault",
   "drawings": {
     "card-window": [

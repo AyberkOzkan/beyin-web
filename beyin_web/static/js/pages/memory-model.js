@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Ayberk Özkan, beyin-web (original author)
 import { searchFold } from "../fold.js";
 
-export const sections = ["kimlik", "kurallar", "oturum", "konular", "kararlar"];
+export const sections = ["kimlik", "kurallar", "oturum", "konular", "kararlar", "sinir"];
 
 export function sectionFromHash(hash = "") {
   const query = new URLSearchParams(hash.split("?")[1] || "");
@@ -29,6 +29,7 @@ export function filterDecisions(items = [], project = "", query = "") {
 
 // Shown beside a tab's name, so the reader knows what a section holds before opening it.
 export function sectionCount(section, name) {
+  if (name === "limit") return section?.memory_over_limit?.length || null;
   if (name === "decisions") return section?.items?.length || null;
   if (!section || section.structured === false) return null;
   const count = name === "rules" ? section.items?.length : name === "threads" ? section.active?.length : null;

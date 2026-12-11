@@ -28,6 +28,8 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor")
+    compact = commands.add_parser("companion-compact")
+    compact.add_argument("--dry-run", action="store_true")
     context = commands.add_parser("context")
     context.add_argument("--no-sync", action="store_true", required=True)
     context.add_argument("--limit", type=int, required=True)
@@ -35,7 +37,28 @@ def main() -> int:
     context.add_argument("--project")
     context.add_argument("query")
     args = parser.parse_args(arguments)
-    if args.command == "doctor":
+    if args.command == "companion-compact":
+        mode = os.environ.get("FAKE_COMPACT_MODE", "planned")
+        status = mode if mode != "planned" else ("planned" if args.dry_run else "compacted")
+        output = {
+            "status": "dry_run" if args.dry_run and mode in ("planned", "needs_rewrite") else status,
+            "directory": str(Path.cwd() / "🔮 850-Companion"),
+            "reason": str(Path.cwd() / "private-reason"),
+            "files": {
+                "Last-Session.md": {
+                    "status": status, "chars": 9809, "limit": 3000,
+                    "chars_after": 9809 if mode == "needs_rewrite" else 2687,
+                    "moved_entries": 0 if mode == "needs_rewrite" else 7,
+                    "within_limit_after": mode != "needs_rewrite",
+                    "backup": "planned" if args.dry_run else "written",
+                    "decisions_planned": 2, "decisions_added": 2,
+                    "archive": str(Path.cwd() / "🔮 850-Companion/arşiv/Last-Session-2026-12.md"),
+                    "reason": str(Path.cwd() / "private-reason"),
+                },
+                "Threads.md": {"status": "within_limit", "chars": 7977, "limit": 8000},
+            },
+        }
+    elif args.command == "doctor":
         output = {
             "status": "ok",
             "updates": {
@@ -63,6 +86,10 @@ def main() -> int:
                 "over_limit": [],
             },
         }
+        if os.environ.get("FAKE_MEMORY_OVER_LIMIT") == "1":
+            files = output["companion_hygiene"]["files"]
+            files["Last-Session.md"] = {"chars": 9809, "limit": 3000, "over_limit": True}
+            files["Threads.md"] = {"chars": 7977, "limit": 8000, "over_limit": False}
     else:
         output = {
             "records": [{

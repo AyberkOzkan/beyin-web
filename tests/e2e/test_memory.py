@@ -82,7 +82,7 @@ class MemoryTests(PageTestCase):
         memory = self.golden("memory")
         self.open("#/hafiza")
         self.filled()
-        self.assertEqual(len(self.all(".memory-section")), 5)
+        self.assertEqual(len(self.all(".memory-section")), 6)
         self.assertIn("Deniz", self.text("#memory-kimlik strong"))
         self.assertIn("Atlas ve Çınar", self.text("#memory-kimlik"))
         # Core.md opens with "# Kimlik"; the card title must not be repeated below itself.
@@ -210,6 +210,25 @@ class MemoryTests(PageTestCase):
         self.assertIn(self.messages["memory.emptyMessage"], self.text("#main"))
         self.assertEqual(self.all(".memory-section"), [])
 
+    def test_failing_health_keeps_the_memory_and_explains_the_limits_tab(self) -> None:
+        self.open("#/hafiza")
+        self.filled()
+        self.driver.execute_script("""
+            const original = window.fetch;
+            window.fetch = (...args) => String(args[0]).includes('/api/v1/health')
+                ? Promise.resolve(new Response(JSON.stringify({error: {code: 'synthetic_failure'}}),
+                    {status: 500, headers: {'Content-Type': 'application/json'}}))
+                : original(...args);
+            document.dispatchEvent(new CustomEvent('beyin:changed'));
+        """)
+        self.wait_until(lambda driver: self.all('.memory-page[aria-busy="false"]'))
+        self.wait_until(lambda driver: len(self.all(".memory-rule")) == 3)
+        self.assertEqual(self.all(".memory-section [role=alert]"), [])
+        self.choose("sinir")
+        self.assertEqual(len(self.all("#memory-sinir .health-file")), 2)
+        # Only the sizes are unknown; compaction itself depends on the pulse, which still answered.
+        self.assertTrue(self.wait_for("#memory-sinir .memory-compact-preview").is_enabled())
+
     def test_tabs_show_one_section_and_live_in_the_address(self) -> None:
         self.open("#/hafiza")
         self.filled()
@@ -241,13 +260,13 @@ class MemoryTests(PageTestCase):
         self.wait_for('.health-drawer[open] .health-body[aria-busy="false"]')
         self.assertIn(health["health_summary"]["installed_version"], self.text(".health-summary"))
         self.assertEqual(self.text(".health-hidden"), self.messages["health.hidden"].replace("{count}", str(health["hidden_private"])))
-        self.assertEqual(len(self.all(".health-file")), len(health["health_summary"]["memory_files"]))
-        self.assertEqual(len(self.all(".health-file meter")), 2)
+        self.assertEqual(len(self.all(".health-drawer .health-file")), len(health["health_summary"]["memory_files"]))
+        self.assertEqual(len(self.all(".health-drawer .health-file meter")), 2)
         for name, values in health["health_summary"]["memory_files"].items():
-            self.assertIn(name, self.text(".health-files"))
-            self.assertIn(str(values["chars"]), self.text(".health-files"))
+            self.assertIn(name, self.text(".health-drawer .health-files"))
+            self.assertIn(str(values["chars"]), self.text(".health-drawer .health-files"))
             if values["limit"]:
-                self.assertIn(str(values["limit"]), self.text(".health-files"))
+                self.assertIn(str(values["limit"]), self.text(".health-drawer .health-files"))
         self.assertIn(self.messages["health.warning.frontmatter_unclosed"], self.text(".health-warnings"))
         self.assertIn("notes/bozuk.md", self.text(".health-warnings"))
         self.assert_clean_text(".health-drawer")
@@ -306,7 +325,7 @@ class MemoryTests(PageTestCase):
             document.dispatchEvent(new CustomEvent('beyin:changed'));
         """)
         self.wait_for("#memory-kimlik [role=alert] button")
-        self.assertEqual(len(self.all(".memory-section [role=alert]")), 5)
+        self.assertEqual(len(self.all(".memory-section [role=alert]")), 6)
         self.driver.execute_script("window.failMemory = false")
         self.wait_for("#memory-kimlik [role=alert] button").click()
         self.wait_until(lambda driver: len(self.all(".memory-rule")) == 3)
@@ -338,7 +357,7 @@ class MemoryTests(PageTestCase):
         self.wait_for(".health-body [role=alert] button")
         self.driver.execute_script("window.healthMode = 'ok'")
         self.wait_for(".health-body [role=alert] button").click()
-        self.wait_for(".health-files")
+        self.wait_for(".health-drawer .health-files")
         self.wait_for(".health-drawer .icon-button").click()
         self.wait_until(lambda driver: not self.all(".health-drawer[open]"))
         self.driver.execute_script("window.healthMode = 'hold'")
@@ -349,7 +368,7 @@ class MemoryTests(PageTestCase):
         self.wait_until(lambda driver: not self.all(".health-drawer[open]"))
         self.driver.execute_script("window.releaseHealth(); window.healthMode = 'ok'")
         self.wait_for(".local-status").click()
-        self.wait_for(".health-files")
+        self.wait_for(".health-drawer .health-files")
         self.assertEqual(len(self.all(".health-body > .card")), 3)
 
     def test_layout_and_clean_text(self) -> None:

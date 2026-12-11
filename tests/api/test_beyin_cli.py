@@ -100,7 +100,7 @@ class BeyinRuntimeTests(unittest.TestCase):
         (self.vault / "beyin.py").mkdir()
         self.assertFalse(BeyinRuntime(self.vault).available)
 
-    def test_exact_arguments_and_only_read_only_commands(self) -> None:
+    def test_exact_arguments_and_allowed_commands(self) -> None:
         self.runtime.doctor()
         self.runtime.context("-tire ile başlayan")
         self.runtime.context("İş parçacığı", project="Çınar Projesi", limit=3, budget_chars=800)
@@ -109,7 +109,42 @@ class BeyinRuntimeTests(unittest.TestCase):
             ["context", "--no-sync", "--limit", "20", "--budget-chars", "20000", "--", "-tire ile başlayan"],
             ["context", "--no-sync", "--limit", "3", "--budget-chars", "800", "--project", "Çınar Projesi", "--", "İş parçacığı"],
         ])
-        self.assertEqual(ALLOWED_COMMANDS, frozenset({"doctor", "context"}))
+        self.assertEqual(ALLOWED_COMMANDS, frozenset({"doctor", "context", "companion-compact"}))
+
+    def test_compact_exact_arguments_and_doctor_cache_invalidation(self) -> None:
+        self.runtime.doctor()
+        self.assertEqual(self.runtime.compact_preview()["status"], "dry_run")
+        self.runtime.doctor()
+        self.assertEqual(self.runtime.compact_apply()["status"], "compacted")
+        self.assertIsNone(self.runtime._doctor_at)
+        self.assertIsNone(self.runtime._doctor_result)
+        self.runtime.doctor()
+        self.assertEqual(self.logged_arguments(), [
+            ["doctor"], ["companion-compact", "--dry-run"], ["companion-compact"], ["doctor"],
+        ])
+
+    def test_compact_rejects_every_other_argument_before_subprocess(self) -> None:
+        with patch("beyin_web.runtime.beyin_cli.subprocess.run") as run:
+            for arguments in (("--force",), ("--dry-run", "--dry-run"), ("--",),
+                              ("--dry-run", "extra"), ("extra",), ("--dry-run=true",)):
+                with self.subTest(arguments=arguments), self.assertRaises(ValueError):
+                    self.runtime._run("companion-compact", arguments)
+        run.assert_not_called()
+
+    def test_compact_doubles_only_apply_timeout_and_preserves_json_status(self) -> None:
+        result = subprocess.CompletedProcess([], 0, '{"status": "conflict"}', "")
+        with patch("beyin_web.runtime.beyin_cli.subprocess.run", return_value=result) as run:
+            self.assertEqual(self.runtime.compact_preview(), {"status": "conflict"})
+            self.assertEqual(run.call_args.kwargs["timeout"], self.runtime.timeout)
+            self.assertEqual(self.runtime.compact_apply(), {"status": "conflict"})
+            self.assertEqual(run.call_args.kwargs["timeout"], 2 * self.runtime.timeout)
+
+    def test_compact_failure_uses_runtime_unavailable(self) -> None:
+        with patch.dict(os.environ, {"FAKE_BEYIN_MODE": "fail"}):
+            for method in (self.runtime.compact_preview, self.runtime.compact_apply):
+                with self.assertRaises(RuntimeUnavailable) as caught:
+                    method()
+                self.assertEqual(caught.exception.code, "failed")
 
     def test_disallowed_command_is_rejected_before_subprocess(self) -> None:
         with patch("beyin_web.runtime.beyin_cli.subprocess.run") as run:

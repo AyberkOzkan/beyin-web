@@ -260,6 +260,17 @@ function updatePulse(data) {
   const status = indicatorState(data);
   indicator.setAttribute("aria-label", t(status.key));
   indicator.replaceChildren(statusDot(status.tone, t(status.key)), t("shell.local"));
+  let memoryNotice = document.querySelector(".memory-limit-notice");
+  const memoryFiles = data.memory_over_limit || [];
+  if (memoryFiles.length) {
+    if (!memoryNotice) {
+      memoryNotice = el("a", { class: "memory-limit-notice", href: "#/hafiza?bolum=sinir",
+        "aria-label": t("memory.limit.notice") },
+      icon("triangle-alert"), el("span", {}, t("memory.limit.notice")));
+      indicator.after(memoryNotice);
+    }
+    memoryNotice.title = t("memory.limit.noticeDetail", { files: memoryFiles.join(", ") });
+  } else memoryNotice?.remove();
   document.getElementById("brand-version").textContent = t("shell.version", { version: data.app_version });
   vaultCard.update(data);
   document.getElementById("vault-pulse-error").hidden = true;
@@ -385,7 +396,10 @@ function buildShell(pulse) {
     updateObsidianLink();
   });
   // A page that refreshes itself exports handlesChanges; the others are simply rendered again.
-  document.addEventListener("beyin:changed", () => { if (!currentPage?.handlesChanges) route(); });
+  document.addEventListener("beyin:changed", event => {
+    if (event.detail?.memoryCompact) void get("/api/v1/pulse").then(updatePulse).catch(() => {});
+    if (!currentPage?.handlesChanges) route();
+  });
   window.addEventListener("hashchange", event => {
     if (consumeQuiet(event.newURL)) return;
     route();

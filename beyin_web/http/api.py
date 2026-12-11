@@ -201,7 +201,16 @@ class API:
                 health["installed_version"] = self.server.runtime.stamped_version()
             health["companion_dir"] = relative_companion_dir(health.get("companion_dir"), snapshot.root)
             if path == "pulse":
+                companion_dir = health.get("companion_dir")
+                memory_files = health.get("memory_files")
+                over_limit = sorted(name for name in ("Last-Session.md", "Threads.md")
+                                    if isinstance(memory_files, dict)
+                                    and isinstance(memory_files.get(name), dict)
+                                    and memory_files[name].get("over_limit") is True)
+                if companion_dir is None or sensitive_path(companion_dir + "/x.md"):
+                    over_limit = []
                 data = {"scanned_at": snapshot.scanned_at.isoformat(), "records": len(snapshot.records),
+                        "memory_over_limit": over_limit,
                         "vault_name": snapshot.root.name, "drawings": dict(self.server.drawings),
                         "obsidian_uri": obsidian_vault_uri(str(self.server.settings.vault)),
                         "hidden_private": snapshot.hidden_private,
@@ -712,5 +721,8 @@ def register_api(
                            if route.pattern not in writes.values()]
     for action, route in writes.items():
         server.register_write(route, partial(api.write, action))
+    from beyin_web.http.memory import register_memory
+
+    register_memory(server)
     server.api = api
     return api
