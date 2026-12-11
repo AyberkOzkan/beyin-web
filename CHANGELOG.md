@@ -2,6 +2,8 @@
 
 ## Yayımlanmamış
 
+- Hafıza dosyaları (Last-Session ve Threads) sınırı aşınca üst çubukta uyarı çıkıyor; ajan oturumu hangi klasörde açılırsa açılsın görünür. Hafıza'daki yeni “Sınır” bölümünden Beyin'in kendi sıkıştırması önce önizlenir, onaylanınca çalışır: eski girdiler özel arşive kelimesi kelimesine taşınır, hiçbir şey silinmez. Taşınacak eski girdi yoksa ajana verilecek kısaltma talimatı kopyalanabilir.
+
 - Yedekler parolayla kilitlenebiliyor: “Şimdi yedek al” penceresinde “Parolayla kilitle” seçilince yedek AES-256 ile şifrelenir, parola hiçbir yere kaydedilmez. Kilitli yedek başka bir bilgisayarda beyin-web'e yüklenip parolayla açılabilir. Aynı pencerede gizli notları yedeğe katmama seçeneği de var. Parolalı yedek için isteğe bağlı `cryptography` kütüphanesi gerekir.
 
 - Yedekler indirilebiliyor: yedek listesinde her yedeğin yanında bir indirme düğmesi var; indirmeden önce yedeğin gizli notları da içerdiği hatırlatılıyor. Yedek klasörü bir bulut eşitleme klasöründeyse (Dropbox, Google Drive ve benzerleri) uyarı gösteriliyor. Linux'ta yedek klasörü yalnızca kullanıcıya açık olarak oluşturuluyor.

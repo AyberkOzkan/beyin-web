@@ -73,6 +73,12 @@ Markdown dosyaları Beyin için doğru bir tercih, ama bir dosya listesine bakı
 
 Arama ipuçları: yerel arama sözcük başından eşleşir; tırnaklar tam ifade arar (`"son oturum"`), Türkçe harfiyle tam eşleşenler önce gelir. `cinar` → `Çınar` ve `api` → `API` eşleşmeleri korunur.
 
+### Hafıza / Memory
+
+Hafıza sınırı üst çubukta her oturumdan görünür; Hafıza → Sınır bölümünde Beyin'in arşivlemesi önce önizlenir, onayla çalışır ve gerekirse ajana verilecek kısaltma talimatı kopyalanır.
+
+Memory limit warnings appear in the top bar in every session; Memory → Limits previews Beyin's archiving before confirmation and lets you copy shortening instructions for your agent when needed.
+
 ## Kullanırken
 
 Kısayola tıkla; arayüz adres çubuğu ve sekmesi olmayan ayrı bir pencerede açılır. Zaten açıksa ikinci tıklama yeni bir sunucu başlatmaz, çalışanı yeniden açar. Pencere yerine sekme istersen `--browser-tab` ya da `config.json`'da `"app_window": false`.
