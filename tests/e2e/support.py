@@ -138,6 +138,7 @@ class BrowserTestCase(unittest.TestCase):
 
         # Find and read in one retried step: a page that redraws between the two would otherwise
         # hand back a stale element (seen in CI on #/projeler and #/bilgi).
+        # The text travels in a one-item tuple so that an empty heading ("") still ends the wait.
         def read(driver: Any) -> tuple[str] | bool:
             element = driver.find_element(By.CSS_SELECTOR, css)
             return (str(element.text),) if element.is_displayed() else False
