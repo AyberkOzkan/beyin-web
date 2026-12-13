@@ -131,8 +131,19 @@ class BrowserTestCase(unittest.TestCase):
         from selenium.webdriver.support.ui import WebDriverWait
         return WebDriverWait(self.driver, timeout).until(conditions.visibility_of_element_located((By.CSS_SELECTOR, css)))
 
-    def text(self, css: str) -> str:
-        return str(self.wait_for(css).text)
+    def text(self, css: str, timeout: float = 5) -> str:
+        from selenium.common.exceptions import NoSuchElementException, StaleElementReferenceException
+        from selenium.webdriver.common.by import By
+        from selenium.webdriver.support.ui import WebDriverWait
+
+        # Find and read in one retried step: a page that redraws between the two would otherwise
+        # hand back a stale element (seen in CI on #/projeler and #/bilgi).
+        def read(driver: Any) -> tuple[str] | bool:
+            element = driver.find_element(By.CSS_SELECTOR, css)
+            return (str(element.text),) if element.is_displayed() else False
+
+        ignored = [NoSuchElementException, StaleElementReferenceException]
+        return WebDriverWait(self.driver, timeout, ignored_exceptions=ignored).until(read)[0]
 
     def console_errors(self) -> list[dict[str, Any]]:
         # The CI runner's Windows now and then runs out of socket buffers (WSAENOBUFS) late in a long

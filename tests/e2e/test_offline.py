@@ -76,6 +76,9 @@ class OfflineTests(PageTestCase):
             elif entry["level"] == "SEVERE":
                 if any(term in message for term in network_errors):
                     continue
+                # With the server down, the service worker's update check cannot fetch /sw.js.
+                if entry.get("source") == "network" and "error occurred when fetching the script" in message:
+                    continue
                 if "/api/v1/pulse" in message and "401" in message:
                     continue
                 errors.append(entry)
