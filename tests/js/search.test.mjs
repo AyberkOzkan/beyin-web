@@ -6,6 +6,126 @@ import { readFileSync } from "node:fs";
 import { readSearchState, searchHash, searchApiParams, showPhraseHint, highlightParts, debounce,
   requestGate, commitSearchHistory, searchKinds } from "../../beyin_web/static/js/pages/search-model.js";
 import { render, destroy, handlesChanges } from "../../beyin_web/static/js/pages/search.js";
+import { setMessages } from "../../beyin_web/static/js/i18n.js";
+
+const messages = JSON.parse(readFileSync(new URL("../../beyin_web/static/i18n/tr.json", import.meta.url), "utf8"));
+setMessages(messages);
+
+class TestNode extends EventTarget {
+  constructor(tag = "#text", text = "") {
+    super();
+    this.tagName = tag === "#text" ? tag : tag.toUpperCase();
+    this.children = [];
+    this.attributes = new Map();
+    this.parentElement = null;
+    this._text = text;
+    this.classList = {
+      add: (...names) => this.setAttribute("class", [...new Set([...this.className.split(/\s+/).filter(Boolean), ...names])].join(" ")),
+      contains: name => this.className.split(/\s+/).includes(name),
+      toggle: name => {
+        const names = this.className.split(/\s+/).filter(Boolean);
+        const index = names.indexOf(name);
+        if (index < 0) names.push(name); else names.splice(index, 1);
+        this.setAttribute("class", names.join(" "));
+        return index < 0;
+      },
+    };
+  }
+  get className() { return this.getAttribute("class") || ""; }
+  get id() { return this.getAttribute("id") || ""; }
+  set id(value) { this.setAttribute("id", value); }
+  get type() { return this.getAttribute("type") || ""; }
+  get disabled() { return this.hasAttribute("disabled"); }
+  set disabled(value) { if (value) this.setAttribute("disabled", ""); else this.attributes.delete("disabled"); }
+  get hidden() { return this.hasAttribute("hidden"); }
+  set hidden(value) { if (value) this.setAttribute("hidden", ""); else this.attributes.delete("hidden"); }
+  get value() { return this._value || ""; }
+  set value(value) { this._value = String(value); }
+  get textContent() {
+    return this.tagName === "#text" ? this._text : this.children.map(child => child.textContent).join("");
+  }
+  set textContent(value) {
+    this.replaceChildren();
+    this._text = String(value);
+    if (this.tagName !== "#text" && this._text) this.append(new TestNode("#text", this._text));
+  }
+  setAttribute(name, value) {
+    this.attributes.set(name, String(value));
+    if (name === "value") this.value = value;
+  }
+  getAttribute(name) { return this.attributes.get(name) ?? null; }
+  hasAttribute(name) { return this.attributes.has(name); }
+  append(...nodes) {
+    for (const node of nodes) {
+      node.parentElement = this;
+      this.children.push(node);
+    }
+  }
+  replaceChildren(...nodes) {
+    for (const child of this.children) child.parentElement = null;
+    this.children = [];
+    this.append(...nodes);
+  }
+  contains(node) { return node === this || this.children.some(child => child.contains(node)); }
+  querySelector(selector) {
+    return this.querySelectorAll(selector)[0] || null;
+  }
+  querySelectorAll(selector) {
+    return this.children.flatMap(child => [
+      ...(child.tagName.toLowerCase() === selector.toLowerCase() ? [child] : []),
+      ...child.querySelectorAll(selector),
+    ]);
+  }
+  closest() { return null; }
+  focus() { document.activeElement = this; }
+  click() { this.dispatchEvent(new Event("click")); }
+}
+
+const descendants = root => [root, ...root.children.flatMap(descendants)];
+const byClass = (root, name) => descendants(root).find(node => node.classList.contains(name));
+const allByClass = (root, name) => descendants(root).filter(node => node.classList.contains(name));
+const jsonResponse = (data, status = 200) => new Response(JSON.stringify(data), {
+  status, headers: { "Content-Type": "application/json" },
+});
+
+async function withSearchDom(run) {
+  const names = ["Node", "document", "fetch", "location", "history"];
+  const originals = names.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
+  const document = Object.assign(new EventTarget(), {
+    createElement: tag => new TestNode(tag),
+    createElementNS: (_, tag) => new TestNode(tag),
+    createTextNode: text => new TestNode("#text", text),
+    activeElement: null,
+    body: new TestNode("body"),
+    documentElement: new TestNode("html"),
+  });
+  const location = {
+    origin: "http://search.test", pathname: "/", search: "", hash: "#/arama",
+    get href() { return `${this.origin}/${this.hash}`; },
+    replace(hash) { this.hash = hash; },
+  };
+  globalThis.Node = TestNode;
+  globalThis.document = document;
+  globalThis.location = location;
+  globalThis.history = {
+    state: { retained: true },
+    replaceState() {},
+    pushState() {},
+  };
+  try {
+    await run(new TestNode("main"));
+  } finally {
+    destroy();
+    for (const [name, descriptor] of originals) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else delete globalThis[name];
+    }
+  }
+}
+
+async function settleRender() {
+  for (let turn = 0; turn < 4; turn++) await new Promise(resolve => setImmediate(resolve));
+}
 
 test("search module exposes the page contract", () => {
   assert.equal(typeof render, "function");
@@ -137,3 +257,121 @@ test("Enter restores the prior committed query before adding the new preview to 
   commitSearchHistory(history, "#/arama?q=next", "#/arama?q=third");
   assert.deepEqual(entries, ["#/arama?q=Atlas", "#/arama?q=next", "#/arama?q=third"]);
 });
+
+test("render shows the blank-query hint and pulse and project errors", async () => withSearchDom(async root => {
+  const paths = [];
+  globalThis.fetch = async url => {
+    const path = new URL(url).pathname;
+    paths.push(path);
+    return jsonResponse({ error: { code: "http_error" } }, 503);
+  };
+  render(root);
+  await settleRender();
+  const page = root.children[0];
+  assert.equal(byClass(byClass(page, "search-results"), "state-title").textContent, messages["search.hintTitle"]);
+  const errorStates = descendants(page).filter(node => node.getAttribute("role") === "alert");
+  assert.equal(errorStates.length, 2);
+  assert.ok(errorStates.some(node => node.textContent.includes(messages["search.pulseError"])));
+  assert.ok(errorStates.some(node => node.textContent.includes(messages["search.projectsError"])));
+  assert.deepEqual(paths.sort(), ["/api/v1/projects", "/api/v1/pulse"]);
+}));
+
+test("render shows search errors, retries, and displays the no-results empty state", async () => withSearchDom(async root => {
+  let searchCalls = 0;
+  const paths = [];
+  globalThis.fetch = async url => {
+    const request = new URL(url);
+    paths.push(request.pathname);
+    if (request.pathname === "/api/v1/pulse") return jsonResponse({ beyin: { available: true } });
+    if (request.pathname === "/api/v1/projects") return jsonResponse({ projects: [] });
+    if (request.pathname === "/api/v1/search") {
+      searchCalls++;
+      return searchCalls === 1 ? jsonResponse({ error: { code: "http_error" } }, 500) : jsonResponse({ results: [] });
+    }
+    throw new Error(`Unexpected request: ${request.pathname}`);
+  };
+  render(root, { q: "retry-query" });
+  await settleRender();
+  let page = root.children[0];
+  assert.equal(searchCalls, 1, paths.join(", "));
+  assert.ok(byClass(page, "search-results").textContent.includes(messages["search.error"]));
+  const retry = byClass(page, "search-results").querySelector("button");
+  assert.ok(retry);
+  retry.click();
+  await settleRender();
+  page = root.children[0];
+  assert.equal(searchCalls, 2);
+  assert.equal(byClass(byClass(page, "search-results"), "state-title").textContent, messages["search.noResultsTitle"]);
+  assert.ok(byClass(page, "search-results").textContent.includes(messages["search.noResults"]));
+}));
+
+test("render builds highlighted result cards, switches mode, and destroy aborts listeners", async () => withSearchDom(async root => {
+  const urls = [];
+  const longText = "x".repeat(601);
+  globalThis.fetch = async url => {
+    const request = new URL(url);
+    urls.push(request);
+    if (request.pathname === "/api/v1/pulse") return jsonResponse({ beyin: { available: true } });
+    if (request.pathname === "/api/v1/projects") {
+      return jsonResponse({ projects: [{ name: "atlas", title: "Atlas" }] });
+    }
+    if (request.pathname === "/api/v1/search" && request.searchParams.get("mode") === "beyin") {
+      return jsonResponse({
+        results: [{ rid: "brain-1", kind: "memory", title: "Memory result", text: longText, path: "memory.md" }],
+        stale_count: 1, omitted: 2,
+      });
+    }
+    if (request.pathname === "/api/v1/search") {
+      return jsonResponse({ results: [
+        { rid: "note/atlas 1", kind: "note", title: "Atlas guide", snippet: "Read Atlas today",
+          highlights: [[5, 10]], path: "Atlas/notes.md", project: "Atlas", mtime: "2026-03-04" },
+        { rid: "fact-2", kind: "fact", title: "Fact", snippet: "A useful fact", highlights: [], path: "facts.md" },
+      ] });
+    }
+    throw new Error(`Unexpected request: ${request.pathname}`);
+  };
+  render(root, { q: "highlight-query", proje: "atlas" });
+  await settleRender();
+  const page = root.children[0];
+  const cards = allByClass(page, "search-result");
+  assert.equal(cards.length, 2);
+  assert.equal(cards[0].getAttribute("data-rid"), "note/atlas 1");
+  assert.equal(cards[0].querySelector("h2").textContent, "Atlas guide");
+  assert.equal(cards[0].querySelector("a").getAttribute("href"), "#/not/note%2Fatlas%201");
+  assert.deepEqual(descendants(cards[0]).filter(node => node.tagName === "MARK").map(node => node.textContent), ["Atlas"]);
+  assert.equal(cards[0].querySelector("time").getAttribute("datetime"), "2026-03-04");
+  assert.ok(byClass(cards[1], "tone-knowledge"));
+  const summary = messages["search.summary"].replace("{count}", "2").replace(/[()]/g, "\\$&").replace("{seconds}", "\\d+[,.]\\d{2}");
+  assert.match(byClass(page, "search-summary").textContent, new RegExp(`^${summary}$`));
+  assert.ok(urls.some(url => url.pathname === "/api/v1/search" && url.searchParams.get("project") === "atlas"));
+
+  const modes = byClass(page, "search-modes");
+  const brainTab = descendants(modes).find(node => node.getAttribute("data-tab") === "beyin");
+  assert.ok(brainTab);
+  brainTab.click();
+  await settleRender();
+  assert.equal(brainTab.getAttribute("aria-selected"), "true");
+  assert.ok(urls.some(url => url.pathname === "/api/v1/search" && url.searchParams.get("mode") === "beyin"));
+  assert.equal(byClass(page, "search-explanation").textContent, messages["search.beyinDescription"]);
+  assert.equal(byClass(page, "search-warning").getAttribute("role"), "status");
+  assert.ok(byClass(page, "search-notices").textContent.includes(messages["search.omitted"].replace("{count}", "2")));
+  const brainContent = byClass(page, "search-snippet");
+  assert.ok(brainContent, byClass(page, "search-results").textContent);
+  assert.equal(brainContent.textContent, longText);
+  assert.ok(brainContent.classList.contains("search-collapsed"));
+  const more = byClass(page, "search-more");
+  more.click();
+  assert.equal(brainContent.classList.contains("search-collapsed"), false);
+  assert.equal(more.getAttribute("aria-expanded"), "true");
+
+  const form = byClass(page, "search-form");
+  const requestCount = urls.length;
+  destroy();
+  more.click();
+  const submit = new Event("submit", { cancelable: true });
+  form.dispatchEvent(submit);
+  await settleRender();
+  assert.equal(brainContent.classList.contains("search-collapsed"), false);
+  assert.equal(submit.defaultPrevented, false);
+  assert.equal(urls.length, requestCount);
+}));
